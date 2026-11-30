@@ -1,0 +1,2797 @@
+'use strict';
+const { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage, screen, globalShortcut, clipboard, dialog } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const { spawn } = require('child_process');
+const os = require('os');
+const https = require('https');
+const url = require('url');
+const { scanTools, getToolsDir } = require('./scanner');
+
+let mainWindow = null;
+let ballWindow = null;
+let tray = null;
+let quitting = false;
+const running = new Map();
+
+const RES = app.isPackaged
+  ? path.join(process.resourcesPath, 'app', 'src', 'renderer')
+  : path.join(__dirname, 'renderer');
+const PETS_DIR = path.join(RES, 'assets', 'pets');   // 三套主题头像
+const PET_DIR = path.join(RES, 'assets', 'pet');     // 托盘小图标
+const SETTINGS = path.join(app.getPath('userData'), 'settings.json');
+
+let petTheme = '麦小雯';
+let uiTheme = 'dark';
+let petMode = 'live2d';            // live2d = Live2D 少女 | girl = SVG 少女 | image = 头像图片
+let live2dModel = 'Hiyori';        // 当前 Live2D 角色
+let live2dSize = 'medium';         // 桌宠尺寸 small | medium | large | xlarge
+
+// ===== 收藏 / 切换分组 / 养成 / 模式 =====
+let favorites = [];                 // 喜欢的模型名数组
+let switchGroups = {};              // { 组名: [模型名...] }
+let switchGroup = '';               // 当前使用的切换分组名（''=用收藏夹）
+let petRunMode = 'fixed';           // fixed | timer（固定 / 定时切换）
+let switchInterval = 60;            // 切换间隔（秒）
+let petGrowth = { level: 1, exp: 0, onlineMs: 0, lastTick: Date.now() };
+let switchTimer = null;
+let autoSwitchWindow = null;        // 分组管理窗口
+let searchWindow = null;            // 全局搜索窗口
+let drawerWindow = null;            // 桌面悬浮抽屉窗口
+let monitorWindow = null;           // 系统监控悬浮窗
+let clipboardHistory = [];          // 剪贴板历史
+let noteWindow = null;              // 便签窗口
+let noteText = '';                  // 便签内容
+let dailyData = { lastCheckin: '', streak: 0, tasks: {}, taskDate: '' };  // 签到与每日任务
+// 经济系统：金币 / 背包 / 体力 / 打工
+let coins = 100;                    // 金币
+let inventory = {};                 // { 物品key: 数量 }
+let workState = { active: false, job: '', endsAt: 0 };   // 当前打工状态
+let bagSlots = {};                  // { 格子索引: 物品key } 拖拽布局
+let desktopGroups = {};             // { 组名: [项ID...] } 桌面整理文件组
+let desktopItemMap = {};            // { itemId: {path,name,type} } 路径映射（含非桌面项）
+// 桌宠互动：好感度 / 心情 / 装扮（按角色独立）
+let petBond = {};                   // { 角色名: { affection, mood, fedAt, pettedAt, outfit } }
+function loadSettings() {
+  try {
+    const s = JSON.parse(fs.readFileSync(SETTINGS, 'utf-8'));
+    if (s.petTheme) petTheme = s.petTheme;
+    if (s.uiTheme) uiTheme = s.uiTheme;
+    if (s.petMode) petMode = s.petMode;
+    if (s.live2dModel) live2dModel = s.live2dModel;
+    if (s.live2dSize) live2dSize = s.live2dSize;
+    if (s.followSpeed) followSpeed = s.followSpeed;
+    if (s.eyeSpeed) eyeSpeed = s.eyeSpeed;
+    if (Array.isArray(s.favorites)) favorites = s.favorites;
+    if (s.switchGroups && typeof s.switchGroups === 'object') switchGroups = s.switchGroups;
+    if (s.switchGroup) switchGroup = s.switchGroup;
+    if (s.petRunMode) petRunMode = s.petRunMode;
+    if (s.switchInterval) switchInterval = s.switchInterval;
+    if (s.petBond && typeof s.petBond === 'object') petBond = s.petBond;
+    if (s.outfitFamilies && typeof s.outfitFamilies === 'object') Object.assign(OUTFIT_FAMILIES, s.outfitFamilies);
+    if (s.desktopGroups && typeof s.desktopGroups === 'object') desktopGroups = s.desktopGroups;
+    if (s.desktopItemMap && typeof s.desktopItemMap === 'object') desktopItemMap = s.desktopItemMap;
+    if (s.drawerStyle && typeof s.drawerStyle === 'object') drawerStyle = Object.assign(drawerStyle, s.drawerStyle);
+    if (typeof s.drawerRoot === 'string') drawerRoot = s.drawerRoot;
+    if (typeof s.petFps === 'number') petFps = s.petFps;
+    if (s.customNames && typeof s.customNames === 'object') Object.assign(MODEL_NAMES, s.customNames);
+    if (Array.isArray(s.clipboardHistory)) clipboardHistory = s.clipboardHistory.slice(0, 100);
+    if (typeof s.noteText === 'string') noteText = s.noteText;
+    if (typeof s.coins === 'number') coins = s.coins;
+    if (s.inventory && typeof s.inventory === 'object') inventory = s.inventory;
+    if (s.bagSlots && typeof s.bagSlots === 'object') bagSlots = s.bagSlots;
+    if (s.workState && typeof s.workState === 'object') workState = Object.assign(workState, s.workState);
+    if (s.dailyData && typeof s.dailyData === 'object') dailyData = Object.assign(dailyData, s.dailyData);
+    if (s.petGrowth && typeof s.petGrowth === 'object') {
+      petGrowth = Object.assign(petGrowth, s.petGrowth);
+      // v2 迁移：旧版 10 级制 → 90 阶制
+      if (petGrowth.growthVersion !== 2) {
+        petGrowth.level = Math.min(MAX_STAGE(), Math.max(1, stageForExp(petGrowth.exp || 0)));
+        petGrowth.growthVersion = 2;
+      }
+      // v3 迁移：旧曲线（满级约 66 万经验，7.6 天）→ 新三年慢速曲线（满级 9460 万）
+      // 按"进度百分比"折算，保住老用户的相对进度，不让他们一夜回到第一阶
+      if (petGrowth.growthVersion === 2) {
+        const OLD_MAX_EXP = 660000;
+        // 优先按在线时长换算（在线秒数≈旧经验），更可靠；异常时退回经验比例
+        let ratio;
+        if (petGrowth.onlineMs > 0) ratio = (petGrowth.onlineMs / 1000) / OLD_MAX_EXP;
+        else ratio = (petGrowth.exp || 0) / OLD_MAX_EXP;
+        ratio = Math.max(0, Math.min(1, ratio));
+        petGrowth.exp = Math.floor(ratio * MAX_EXP);
+        petGrowth.level = Math.min(MAX_STAGE(), Math.max(1, stageForExp(petGrowth.exp)));
+        petGrowth.growthVersion = 3;
+      }
+    }
+    if (s.levelSystem && LEVEL_SYSTEMS.some(x => x.key === s.levelSystem)) levelSystemKey = s.levelSystem;
+    phys.follow = !!s.followMouse;
+    if (phys.follow) phys.mode = 'follow';
+  } catch (e) {}
+}
+function saveSettings() {
+  try { fs.writeFileSync(SETTINGS, JSON.stringify({
+    petTheme, uiTheme, petMode, live2dModel, live2dSize, followSpeed, eyeSpeed,
+    followMouse: phys.follow, favorites, switchGroups, switchGroup, petRunMode,
+    switchInterval, petGrowth, petBond, clipboardHistory, noteText, dailyData,
+    coins, inventory, workState, bagSlots,
+    outfitFamilies: OUTFIT_FAMILIES, customNames: MODEL_NAMES, desktopGroups, desktopItemMap, drawerStyle, drawerRoot, petFps,
+    levelSystem: levelSystemKey
+  })); } catch (e) {}
+}
+// 列出可用的 Live2D 角色（assets/live2d 下带 model3.json 的目录）
+function live2dModels() {
+  try {
+    return fs.readdirSync(path.join(RES, 'assets', 'live2d'), { withFileTypes: true })
+      .filter(e => e.isDirectory())
+      .filter(e => !!findModelFile(e.name))
+      .map(e => e.name).sort();
+  } catch (e) { return ['Hiyori']; }
+}
+const MODEL_NAMES = {
+  'Mao': '魔法少女 Mao', 'hiyori': '日和 Hiyori', 'Haru': '春 Haru',
+  'izumi': '泉 Izumi', 'chitose': '千岁 Chitose', 'hibiki': '响 Hibiki',
+  'koharu': '小春 Koharu', 'tsumiki': '积木 Tsumiki', 'shizuku': '雫 Shizuku',
+  'Rice': '饭团 Rice', 'Wanko': '小狗 Wanko',
+  'hijiki': '黑猫 Hijiki', 'tororo': '白猫 Tororo', 'plt': '血小板',
+  'epsilon2_1': '机器人 Epsilon', 'mikoto': '美琴', 'miku': '初音 Miku',
+  'umaru': '小埋', 'platelet': '血小板工作细胞',
+  'nico': '初音 Nico', 'z16': 'Z16', 'unitychan': 'Unity 酱', 'haruto': '春人 Haruto',
+  'niziiro_mao': '虹色 Mao（彩色版）',
+  'mao_sakura': '樱花版 Mao（粉）', 'mao_mint': '薄荷版 Mao（绿）',
+  'mao_crimson': '绯红版 Mao（红）', 'mao_gold': '鎏金版 Mao（金）',
+  'Ren': '莲 Ren', 'Mark': '马克 Mark',
+  'azur_lafei': '碧蓝航线·拉菲', 'azur_biaoqiang': '碧蓝航线·标枪',
+  'azur_pinghai': '碧蓝航线·平海', 'azur_xuefeng': '碧蓝航线·雪风'
+};
+function modelDisplayName(n) {
+  if (MODEL_NAMES[n]) return MODEL_NAMES[n];
+  if (n.startsWith('azur_')) return '碧蓝航线·' + n.slice(5);
+  if (n.startsWith('noah_')) return '诺亚幻想·' + n.slice(5);
+  if (n.startsWith('food_')) return '食物语·' + n.slice(5);
+  return n;
+}
+let pickerWindow = null;
+function openPicker() {
+  if (pickerWindow && !pickerWindow.isDestroyed()) { pickerWindow.focus(); return; }
+  const d = ballDims();
+  pickerWindow = new BrowserWindow({
+    width: 860, height: 620, minWidth: 700, minHeight: 500,
+    title: '选择桌宠', backgroundColor: '#1e1e1e',
+    webPreferences: { preload: path.join(__dirname, 'picker-preload.js'), contextIsolation: true }
+  });
+  pickerWindow.loadFile(path.join(RES, 'pet-picker.html'));
+  pickerWindow.on('closed', () => { pickerWindow = null; });
+  ensureThumbs();   // 打开选择器时后台补缩略图
+}
+// 缩略图：为没有缩略图的模型后台并发截图（thumbBusy 等定义在下方缩略图段落）
+// ===== 系统监控（CPU / 内存 / 网速 / 磁盘） =====
+let _cpuPrev = null;
+let _netPrev = null;
+let _sysHistory = [];   // 最近 60 个采样点
+function cpuUsage() {
+  const cpus = os.cpus();
+  let idle = 0, total = 0;
+  cpus.forEach(c => c.times && Object.keys(c.times).forEach(k => {
+    total += c.times[k]; if (k === 'idle') idle += c.times[k];
+  }));
+  const pct = total > 0 ? (1 - idle / total) * 100 : 0;
+  if (!_cpuPrev || _cpuPrev.total !== total) { _cpuPrev = { idle, total }; return Math.max(0, Math.min(100, pct)); }
+  return Math.max(0, Math.min(100, pct));
+}
+function sysSnapshot() {
+  const total = os.totalmem(), free = os.freemem();
+  const memPct = (1 - free / total) * 100;
+  const cpu = cpuUsage();
+  const snap = {
+    cpu: Math.round(cpu), mem: Math.round(memPct),
+    memUsedMB: Math.round((total - free) / 1048576), memTotalMB: Math.round(total / 1048576),
+    uptime: Math.round(os.uptime()),
+    cores: os.cpus().length,
+    ts: Date.now()
+  };
+  _sysHistory.push(snap);
+  if (_sysHistory.length > 60) _sysHistory.shift();
+  return snap;
+}
+let _sysTimer = null;
+let _clipTimer = null;
+function startClipboardWatch() {
+  if (_clipTimer) return;
+  let last = clipboard.readText();
+  _clipTimer = setInterval(() => {
+    try {
+      const text = clipboard.readText();
+      if (text && text !== last && text.length < 100000) {
+        last = text;
+        const item = { text, ts: Date.now() };
+        clipboardHistory.unshift(item);
+        if (clipboardHistory.length > 100) clipboardHistory.length = 100;
+        saveSettings();
+      }
+    } catch (e) {}
+  }, 1000);
+}
+
+function startSysMonitor() {
+  if (_sysTimer) return;
+  sysSnapshot();
+  _sysTimer = setInterval(() => {
+    const snap = sysSnapshot();
+    // 桌宠联动：系统压力高时通知渲染层
+    if (ballWindow && !ballWindow.isDestroyed()) {
+      ballWindow.webContents.send('sys-state', snap);
+    }
+    // 监控窗口
+    if (monitorWindow && !monitorWindow.isDestroyed() && monitorWindow.isVisible()) {
+      monitorWindow.webContents.send('sys-update', { snap, history: _sysHistory });
+    }
+  }, 3000);
+}
+
+// ===== 桌宠互动：喂食 / 摸头 / 装扮 =====
+const FOODS = [
+  { key: 'candy',  name: '糖果',   icon: '🍬', affection: 3, mood: 12 },
+  { key: 'cake',   name: '蛋糕',   icon: '🍰', affection: 6, mood: 18 },
+  { key: 'rice',   name: '饭团',   icon: '🍙', affection: 5, mood: 14 },
+  { key: 'tea',    name: '红茶',   icon: '🍵', affection: 2, mood: 8 },
+  { key: 'fish',   name: '小鱼干', icon: '🐟', affection: 4, mood: 16 }
+];
+// ===== 物品与商店体系 =====
+// type: food(心情/好感) | toy(心情) | gift(好感) | potion(体力) | exp(经验) | outfit(装扮)
+const ITEMS = {
+  apple: { name:'苹果', icon:'🍎', type:'food', price:9, desc:'心情 +8，好感 +3', mood:8, affection:3 },
+  banana: { name:'香蕉', icon:'🍌', type:'food', price:8, desc:'心情 +7，好感 +2', mood:7, affection:2 },
+  orange: { name:'橙子', icon:'🍊', type:'food', price:9, desc:'心情 +9，好感 +3', mood:9, affection:3 },
+  grape: { name:'葡萄', icon:'🍇', type:'food', price:12, desc:'心情 +11，好感 +4', mood:11, affection:4 },
+  strawberry: { name:'草莓', icon:'🍓', type:'food', price:12, desc:'心情 +12，好感 +4', mood:12, affection:4 },
+  watermelon: { name:'西瓜', icon:'🍉', type:'food', price:15, desc:'心情 +15，好感 +5', mood:15, affection:5 },
+  peach: { name:'桃子', icon:'🍑', type:'food', price:11, desc:'心情 +10，好感 +4', mood:10, affection:4 },
+  pear: { name:'梨', icon:'🍐', type:'food', price:9, desc:'心情 +8，好感 +3', mood:8, affection:3 },
+  cherry: { name:'樱桃', icon:'🍒', type:'food', price:10, desc:'心情 +10，好感 +3', mood:10, affection:3 },
+  lemon: { name:'柠檬', icon:'🍋', type:'food', price:8, desc:'心情 +8，好感 +2', mood:8, affection:2 },
+  bread: { name:'面包', icon:'🍞', type:'food', price:10, desc:'心情 +10，好感 +3', mood:10, affection:3 },
+  croissant: { name:'可颂', icon:'🥐', type:'food', price:14, desc:'心情 +13，好感 +4', mood:13, affection:4 },
+  donut: { name:'甜甜圈', icon:'🍩', type:'food', price:13, desc:'心情 +14，好感 +4', mood:14, affection:4 },
+  cookie: { name:'曲奇', icon:'🍪', type:'food', price:9, desc:'心情 +9，好感 +3', mood:9, affection:3 },
+  pancake: { name:'松饼', icon:'🥞', type:'food', price:15, desc:'心情 +15，好感 +5', mood:15, affection:5 },
+  waffle: { name:'华夫饼', icon:'🧇', type:'food', price:15, desc:'心情 +15，好感 +5', mood:15, affection:5 },
+  muffin: { name:'玛芬', icon:'🧁', type:'food', price:12, desc:'心情 +12，好感 +4', mood:12, affection:4 },
+  pie: { name:'派', icon:'🥧', type:'food', price:18, desc:'心情 +17，好感 +6', mood:17, affection:6 },
+  chocolate: { name:'巧克力', icon:'🍫', type:'food', price:12, desc:'心情 +13，好感 +4', mood:13, affection:4 },
+  candy: { name:'糖果', icon:'🍬', type:'food', price:5, desc:'心情 +12，好感 +3', mood:12, affection:3 },
+  lollipop: { name:'棒棒糖', icon:'🍭', type:'food', price:7, desc:'心情 +13，好感 +3', mood:13, affection:3 },
+  marshmallow: { name:'棉花糖', icon:'🍡', type:'food', price:8, desc:'心情 +12，好感 +3', mood:12, affection:3 },
+  icecream: { name:'冰淇淋', icon:'🍦', type:'food', price:15, desc:'心情 +22，好感 +5', mood:22, affection:5 },
+  cake: { name:'蛋糕', icon:'🍰', type:'food', price:12, desc:'心情 +18，好感 +6', mood:18, affection:6 },
+  cakebig: { name:'特大蛋糕', icon:'🎂', type:'food', price:40, desc:'心情 +35，好感 +15', mood:35, affection:15 },
+  cupcake: { name:'纸杯蛋糕', icon:'🧁', type:'food', price:14, desc:'心情 +16，好感 +5', mood:16, affection:5 },
+  pudding: { name:'布丁', icon:'🍮', type:'food', price:13, desc:'心情 +15，好感 +5', mood:15, affection:5 },
+  milk: { name:'牛奶', icon:'🥛', type:'food', price:8, desc:'心情 +10，好感 +3', mood:10, affection:3 },
+  tea: { name:'红茶', icon:'🍵', type:'food', price:4, desc:'心情 +8，好感 +2', mood:8, affection:2 },
+  greentea: { name:'绿茶', icon:'🍵', type:'food', price:5, desc:'心情 +9，好感 +2', mood:9, affection:2 },
+  coffee: { name:'咖啡', icon:'☕', type:'food', price:7, desc:'心情 +10，好感 +2', mood:10, affection:2 },
+  juice: { name:'果汁', icon:'🧃', type:'food', price:9, desc:'心情 +12，好感 +3', mood:12, affection:3 },
+  soda: { name:'汽水', icon:'🥤', type:'food', price:8, desc:'心情 +11，好感 +2', mood:11, affection:2 },
+  honey: { name:'蜂蜜', icon:'🍯', type:'food', price:12, desc:'心情 +10，好感 +4', mood:10, affection:4 },
+  rice: { name:'饭团', icon:'🍙', type:'food', price:9, desc:'心情 +14，好感 +5', mood:14, affection:5 },
+  sushi: { name:'寿司', icon:'🍣', type:'food', price:22, desc:'心情 +18，好感 +7', mood:18, affection:7 },
+  noodle: { name:'拉面', icon:'🍜', type:'food', price:20, desc:'心情 +20，好感 +8', mood:20, affection:8 },
+  hotpot: { name:'小火锅', icon:'🍲', type:'food', price:60, desc:'心情 +40，好感 +20', mood:40, affection:20 },
+  pizza: { name:'披萨', icon:'🍕', type:'food', price:25, desc:'心情 +22，好感 +8', mood:22, affection:8 },
+  burger: { name:'汉堡', icon:'🍔', type:'food', price:20, desc:'心情 +18，好感 +7', mood:18, affection:7 },
+  fries: { name:'薯条', icon:'🍟', type:'food', price:12, desc:'心情 +13，好感 +4', mood:13, affection:4 },
+  taco: { name:'塔可', icon:'🌮', type:'food', price:18, desc:'心情 +17，好感 +6', mood:17, affection:6 },
+  fish: { name:'小鱼干', icon:'🐟', type:'food', price:10, desc:'心情 +16，好感 +4', mood:16, affection:4 },
+  shrimp: { name:'虾', icon:'🦐', type:'food', price:18, desc:'心情 +17，好感 +6', mood:17, affection:6 },
+  crab: { name:'螃蟹', icon:'🦀', type:'food', price:30, desc:'心情 +22，好感 +9', mood:22, affection:9 },
+  squid: { name:'鱿鱼', icon:'🦑', type:'food', price:20, desc:'心情 +18，好感 +7', mood:18, affection:7 },
+  egg: { name:'鸡蛋', icon:'🥚', type:'food', price:6, desc:'心情 +7，好感 +2', mood:7, affection:2 },
+  cheese: { name:'奶酪', icon:'🧀', type:'food', price:14, desc:'心情 +12，好感 +5', mood:12, affection:5 },
+  butter: { name:'黄油', icon:'🧈', type:'food', price:12, desc:'心情 +10，好感 +4', mood:10, affection:4 },
+  yogurt: { name:'酸奶', icon:'🥛', type:'food', price:10, desc:'心情 +11，好感 +4', mood:11, affection:4 },
+  corn: { name:'玉米', icon:'🌽', type:'food', price:10, desc:'心情 +10，好感 +4', mood:10, affection:4 },
+  carrot: { name:'胡萝卜', icon:'🥕', type:'food', price:7, desc:'心情 +8，好感 +3', mood:8, affection:3 },
+  tomato: { name:'番茄', icon:'🍅', type:'food', price:8, desc:'心情 +9，好感 +3', mood:9, affection:3 },
+  potato: { name:'土豆', icon:'🥔', type:'food', price:7, desc:'心情 +8，好感 +3', mood:8, affection:3 },
+  mushroom: { name:'蘑菇', icon:'🍄', type:'food', price:9, desc:'心情 +9，好感 +4', mood:9, affection:4 },
+  cucumber: { name:'黄瓜', icon:'🥒', type:'food', price:7, desc:'心情 +8，好感 +2', mood:8, affection:2 },
+  onion: { name:'洋葱', icon:'🧅', type:'food', price:6, desc:'心情 +7，好感 +2', mood:7, affection:2 },
+  garlic: { name:'大蒜', icon:'🧄', type:'food', price:6, desc:'心情 +6，好感 +2', mood:6, affection:2 },
+  almond: { name:'杏仁', icon:'🌰', type:'food', price:11, desc:'心情 +9，好感 +4', mood:9, affection:4 },
+  peanut: { name:'花生', icon:'🥜', type:'food', price:8, desc:'心情 +9，好感 +3', mood:9, affection:3 },
+  walnut: { name:'核桃', icon:'🌰', type:'food', price:14, desc:'心情 +11，好感 +5', mood:11, affection:5 },
+  cashew: { name:'腰果', icon:'🥜', type:'food', price:15, desc:'心情 +12，好感 +5', mood:12, affection:5 },
+  coconut: { name:'椰子', icon:'🥥', type:'food', price:16, desc:'心情 +14，好感 +5', mood:14, affection:5 },
+  mango: { name:'芒果', icon:'🥭', type:'food', price:14, desc:'心情 +14，好感 +5', mood:14, affection:5 },
+  pineapple: { name:'菠萝', icon:'🍍', type:'food', price:15, desc:'心情 +15，好感 +5', mood:15, affection:5 },
+  kiwi: { name:'猕猴桃', icon:'🥝', type:'food', price:12, desc:'心情 +12，好感 +4', mood:12, affection:4 },
+  blueberry: { name:'蓝莓', icon:'🫐', type:'food', price:14, desc:'心情 +13，好感 +5', mood:13, affection:5 },
+  raspberry: { name:'树莓', icon:'🍓', type:'food', price:15, desc:'心情 +14，好感 +5', mood:14, affection:5 },
+  fig: { name:'无花果', icon:'🫒', type:'food', price:13, desc:'心情 +12，好感 +4', mood:12, affection:4 },
+  olive: { name:'橄榄', icon:'🫒', type:'food', price:10, desc:'心情 +9，好感 +3', mood:9, affection:3 },
+  avocado: { name:'牛油果', icon:'🥑', type:'food', price:18, desc:'心情 +14，好感 +6', mood:14, affection:6 },
+  pumpkin: { name:'南瓜', icon:'🎃', type:'food', price:12, desc:'心情 +11，好感 +4', mood:11, affection:4 },
+  lotus: { name:'莲子', icon:'🪷', type:'food', price:16, desc:'心情 +13，好感 +5', mood:13, affection:5 },
+  chestnut: { name:'栗子', icon:'🌰', type:'food', price:13, desc:'心情 +12，好感 +4', mood:12, affection:4 },
+  ginger: { name:'生姜', icon:'🫚', type:'food', price:7, desc:'心情 +7，好感 +2', mood:7, affection:2 },
+  mint: { name:'薄荷', icon:'🌿', type:'food', price:6, desc:'心情 +8，好感 +2', mood:8, affection:2 },
+  cinnamon: { name:'肉桂', icon:'🪵', type:'food', price:10, desc:'心情 +9，好感 +3', mood:9, affection:3 },
+  vanilla: { name:'香草', icon:'🌼', type:'food', price:14, desc:'心情 +11，好感 +4', mood:11, affection:4 },
+  ball: { name:'毛线球', icon:'🧶', type:'toy', price:15, desc:'心情 +20', mood:20 },
+  blocks: { name:'积木', icon:'🧱', type:'toy', price:12, desc:'心情 +16', mood:16 },
+  kite: { name:'风筝', icon:'🪁', type:'toy', price:22, desc:'心情 +24', mood:24 },
+  piano: { name:'小钢琴', icon:'🎹', type:'toy', price:45, desc:'心情 +30', mood:30 },
+  game: { name:'游戏机', icon:'🎮', type:'toy', price:55, desc:'心情 +35', mood:35 },
+  doll: { name:'洋娃娃', icon:'👧', type:'toy', price:30, desc:'心情 +25', mood:25 },
+  teddy: { name:'泰迪熊', icon:'🧸', type:'toy', price:28, desc:'心情 +26', mood:26 },
+  robot: { name:'机器人', icon:'🤖', type:'toy', price:50, desc:'心情 +32', mood:32 },
+  car: { name:'小汽车', icon:'🚗', type:'toy', price:25, desc:'心情 +22', mood:22 },
+  train: { name:'小火车', icon:'🚂', type:'toy', price:35, desc:'心情 +26', mood:26 },
+  plane: { name:'纸飞机', icon:'✈️', type:'toy', price:10, desc:'心情 +14', mood:14 },
+  boat: { name:'小帆船', icon:'⛵', type:'toy', price:28, desc:'心情 +23', mood:23 },
+  puzzle: { name:'拼图', icon:'🧩', type:'toy', price:20, desc:'心情 +20', mood:20 },
+  rubik: { name:'魔方', icon:'🎲', type:'toy', price:22, desc:'心情 +21', mood:21 },
+  yo: { name:'溜溜球', icon:'🪀', type:'toy', price:12, desc:'心情 +16', mood:16 },
+  jump: { name:'跳绳', icon:'🪢', type:'toy', price:15, desc:'心情 +18', mood:18 },
+  skate: { name:'滑板', icon:'🛹', type:'toy', price:40, desc:'心情 +28', mood:28 },
+  bike: { name:'小自行车', icon:'🚲', type:'toy', price:60, desc:'心情 +34', mood:34 },
+  swing: { name:'秋千', icon:'🎠', type:'toy', price:45, desc:'心情 +30', mood:30 },
+  carousel: { name:'旋转木马', icon:'🎡', type:'toy', price:70, desc:'心情 +38', mood:38 },
+  karaoke: { name:'卡拉OK', icon:'🎤', type:'toy', price:35, desc:'心情 +27', mood:27 },
+  drum: { name:'小鼓', icon:'🥁', type:'toy', price:30, desc:'心情 +25', mood:25 },
+  violin: { name:'小提琴', icon:'🎻', type:'toy', price:55, desc:'心情 +33', mood:33 },
+  flute: { name:'长笛', icon:'🎶', type:'toy', price:40, desc:'心情 +28', mood:28 },
+  guitar: { name:'吉他', icon:'🎸', type:'toy', price:50, desc:'心情 +31', mood:31 },
+  trumpet: { name:'小号', icon:'🎺', type:'toy', price:38, desc:'心情 +27', mood:27 },
+  harp: { name:'竖琴', icon:'🎼', type:'toy', price:75, desc:'心情 +40', mood:40 },
+  camera: { name:'相机', icon:'📷', type:'toy', price:60, desc:'心情 +33', mood:33 },
+  telescope: { name:'望远镜', icon:'🔭', type:'toy', price:55, desc:'心情 +32', mood:32 },
+  microscope: { name:'显微镜', icon:'🔬', type:'toy', price:65, desc:'心情 +35', mood:35 },
+  globe: { name:'地球仪', icon:'🌍', type:'toy', price:30, desc:'心情 +24', mood:24 },
+  book: { name:'修炼手册', icon:'📖', type:'exp', price:35, desc:'exp +60', exp:60 },
+  comic: { name:'漫画书', icon:'📚', type:'toy', price:15, desc:'心情 +17', mood:17 },
+  paint: { name:'画笔', icon:'🖌', type:'toy', price:22, desc:'心情 +20', mood:20 },
+  palette: { name:'调色盘', icon:'🎨', type:'toy', price:28, desc:'心情 +23', mood:23 },
+  clay: { name:'黏土', icon:'🧱', type:'toy', price:14, desc:'心情 +16', mood:16 },
+  origami: { name:'折纸', icon:'📄', type:'toy', price:10, desc:'心情 +14', mood:14 },
+  stamp: { name:'集邮册', icon:'📮', type:'toy', price:25, desc:'心情 +21', mood:21 },
+  chess: { name:'国际象棋', icon:'♟️', type:'toy', price:35, desc:'心情 +25', mood:25 },
+  cards: { name:'扑克牌', icon:'🃏', type:'toy', price:12, desc:'心情 +17', mood:17 },
+  dice: { name:'骰子', icon:'🎲', type:'toy', price:9, desc:'心情 +14', mood:14 },
+  kite2: { name:'风筝升级版', icon:'🎏', type:'toy', price:35, desc:'心情 +28', mood:28 },
+  balloon: { name:'气球', icon:'🎈', type:'toy', price:8, desc:'心情 +13', mood:13 },
+  bubble: { name:'泡泡机', icon:'🫧', type:'toy', price:16, desc:'心情 +19', mood:19 },
+  glow: { name:'荧光棒', icon:'✨', type:'toy', price:12, desc:'心情 +16', mood:16 },
+  firework: { name:'烟花', icon:'🎆', type:'toy', price:45, desc:'心情 +30', mood:30 },
+  lantern: { name:'灯笼', icon:'🏮', type:'toy', price:24, desc:'心情 +22', mood:22 },
+  bell: { name:'铃铛', icon:'🔔', type:'toy', price:18, desc:'心情 +19', mood:19 },
+  windchime: { name:'风铃', icon:'🎐', type:'toy', price:28, desc:'心情 +23', mood:23 },
+  crystal: { name:'水晶球', icon:'🔮', type:'toy', price:60, desc:'心情 +34', mood:34 },
+  flower: { name:'小花束', icon:'💐', type:'gift', price:20, desc:'好感 +12', affection:12 },
+  necklace: { name:'项链', icon:'📿', type:'gift', price:45, desc:'好感 +25', affection:25 },
+  ring: { name:'戒指', icon:'💍', type:'gift', price:90, desc:'好感 +40', affection:40 },
+  letter: { name:'情书', icon:'💌', type:'gift', price:50, desc:'好感 +30', affection:30 },
+  gem: { name:'宝石', icon:'💎', type:'gift', price:150, desc:'好感 +50', affection:50 },
+  rose: { name:'玫瑰花', icon:'🌹', type:'gift', price:30, desc:'好感 +18', affection:18 },
+  tulip: { name:'郁金香', icon:'🌷', type:'gift', price:25, desc:'好感 +16', affection:16 },
+  sunflower: { name:'向日葵', icon:'🌻', type:'gift', price:28, desc:'好感 +17', affection:17 },
+  lily: { name:'百合', icon:'🌸', type:'gift', price:32, desc:'好感 +19', affection:19 },
+  orchid: { name:'兰花', icon:'🌺', type:'gift', price:40, desc:'好感 +22', affection:22 },
+  bouquet: { name:'大花束', icon:'💐', type:'gift', price:60, desc:'好感 +30', affection:30 },
+  chocolate_gift: { name:'巧克力礼盒', icon:'🍫', type:'gift', price:35, desc:'好感 +20', affection:20 },
+  cookie_gift: { name:'曲奇礼盒', icon:'🍪', type:'gift', price:30, desc:'好感 +18', affection:18 },
+  tea_gift: { name:'茶叶礼盒', icon:'🍵', type:'gift', price:45, desc:'好感 +24', affection:24 },
+  wine: { name:'红酒', icon:'🍷', type:'gift', price:80, desc:'好感 +35', affection:35 },
+  champagne: { name:'香槟', icon:'🍾', type:'gift', price:120, desc:'好感 +45', affection:45 },
+  perfume: { name:'香水', icon:'🧴', type:'gift', price:70, desc:'好感 +33', affection:33 },
+  lipstick: { name:'口红', icon:'💄', type:'gift', price:55, desc:'好感 +28', affection:28 },
+  mirror: { name:'化妆镜', icon:'🪞', type:'gift', price:40, desc:'好感 +23', affection:23 },
+  hairpin: { name:'发夹', icon:'📎', type:'gift', price:25, desc:'好感 +17', affection:17 },
+  hairband: { name:'发带', icon:'🎀', type:'gift', price:30, desc:'好感 +19', affection:19 },
+  earring: { name:'耳环', icon:'👂', type:'gift', price:50, desc:'好感 +27', affection:27 },
+  bracelet: { name:'手链', icon:'⌚', type:'gift', price:45, desc:'好感 +25', affection:25 },
+  watch: { name:'手表', icon:'⌚', type:'gift', price:90, desc:'好感 +38', affection:38 },
+  pendant: { name:'吊坠', icon:'📿', type:'gift', price:55, desc:'好感 +29', affection:29 },
+  tiara: { name:'头冠', icon:'👑', type:'gift', price:110, desc:'好感 +44', affection:44 },
+  sash: { name:'绶带', icon:'🎗', type:'gift', price:35, desc:'好感 +21', affection:21 },
+  badge: { name:'徽章', icon:'🎖', type:'gift', price:28, desc:'好感 +19', affection:19 },
+  trophy: { name:'奖杯', icon:'🏆', type:'gift', price:150, desc:'好感 +52', affection:52 },
+  medal: { name:'奖牌', icon:'🥇', type:'gift', price:100, desc:'好感 +42', affection:42 },
+  cup: { name:'水晶杯', icon:'🏅', type:'gift', price:80, desc:'好感 +36', affection:36 },
+  heart: { name:'心形吊坠', icon:'💗', type:'gift', price:60, desc:'好感 +31', affection:31 },
+  star: { name:'星星挂件', icon:'⭐', type:'gift', price:45, desc:'好感 +26', affection:26 },
+  moon: { name:'月亮挂件', icon:'🌙', type:'gift', price:50, desc:'好感 +28', affection:28 },
+  cloud: { name:'云朵挂件', icon:'☁️', type:'gift', price:40, desc:'好感 +24', affection:24 },
+  rainbow: { name:'彩虹挂件', icon:'🌈', type:'gift', price:65, desc:'好感 +33', affection:33 },
+  shell: { name:'海螺', icon:'🐚', type:'gift', price:30, desc:'好感 +20', affection:20 },
+  pearl: { name:'珍珠', icon:'🫧', type:'gift', price:95, desc:'好感 +40', affection:40 },
+  coral: { name:'珊瑚', icon:'🪸', type:'gift', price:85, desc:'好感 +37', affection:37 },
+  fossil: { name:'化石', icon:'🦴', type:'gift', price:70, desc:'好感 +34', affection:34 },
+  energy: { name:'能量饮料', icon:'🥤', type:'potion', price:18, desc:'energy +30', energy:30 },
+  superenergy: { name:'特效药', icon:'💊', type:'potion', price:50, desc:'energy +70', energy:70 },
+  coffee_energy: { name:'提神咖啡', icon:'☕', type:'potion', price:25, desc:'energy +40', energy:40 },
+  vitamin: { name:'维生素', icon:'💊', type:'potion', price:20, desc:'energy +25', energy:25 },
+  protein: { name:'蛋白粉', icon:'🥛', type:'potion', price:35, desc:'energy +45', energy:45 },
+  honey_energy: { name:'蜂蜜水', icon:'🍯', type:'potion', price:15, desc:'energy +20', energy:20 },
+  scroll: { name:'经验卷轴', icon:'📜', type:'exp', price:80, desc:'exp +150', exp:150 },
+  tome: { name:'魔法书', icon:'📕', type:'exp', price:150, desc:'exp +300', exp:300 },
+  crystal_exp: { name:'经验水晶', icon:'🔮', type:'exp', price:120, desc:'exp +220', exp:220 },
+  coinbag: { name:'金币袋', icon:'💰', type:'coin', price:80, desc:'coins +100', coins:100 },
+  coinchest: { name:'金币箱', icon:'💎', type:'coin', price:180, desc:'coins +250', coins:250 },
+  sleep: { name:'安眠药', icon:'💤', type:'potion', price:25, desc:'energy +20', energy:20 },
+  dream: { name:'美梦糖', icon:'🌙', type:'potion', price:35, desc:'energy +30', energy:30 },
+  rainbow_potion: { name:'彩虹药水', icon:'🌈', type:'potion', price:75, desc:'energy +50', energy:50 },
+  love_potion: { name:'爱心药水', icon:'💗', type:'potion', price:65, desc:'energy +40', energy:40 },
+  moon_potion: { name:'月光药水', icon:'🌙', type:'potion', price:85, desc:'energy +60', energy:60 },
+  star_potion: { name:'星光药水', icon:'⭐', type:'potion', price:100, desc:'energy +80', energy:80 },
+  phoenix: { name:'凤凰羽毛', icon:'🪶', type:'potion', price:200, desc:'energy +100', energy:100 },
+  dragon: { name:'龙鳞', icon:'🐉', type:'potion', price:220, desc:'energy +120', energy:120 },
+  immune: { name:'增强剂', icon:'💉', type:'potion', price:55, desc:'energy +40', energy:40 },
+  beauty: { name:'美容液', icon:'🧴', type:'potion', price:45, desc:'energy +25', energy:25 },
+  smart: { name:'聪明药', icon:'🧠', type:'potion', price:70, desc:'energy +50', energy:50 },
+  friend: { name:'友谊徽章', icon:'🤝', type:'potion', price:40, desc:'energy +20', energy:20 },
+  courage: { name:'勇气徽章', icon:'🛡', type:'potion', price:45, desc:'energy +25', energy:25 },
+  wisdom: { name:'智慧徽章', icon:'📚', type:'potion', price:50, desc:'energy +30', energy:30 },
+  love_badge: { name:'爱心徽章', icon:'❤️', type:'potion', price:55, desc:'energy +35', energy:35 },
+  hat_common_0: { name:'帽子·普通1', icon:'🎩', type:'outfit', price:40, desc:'帽子槽 · 普通 · 评分 10', slot:'hat', outfit:'hat', score:10, rarity:'普通' },
+  hat_common_1: { name:'帽子·普通2', icon:'👒', type:'outfit', price:48, desc:'帽子槽 · 普通 · 评分 13', slot:'hat', outfit:'hat', score:13, rarity:'普通' },
+  hat_common_2: { name:'帽子·普通3', icon:'🧢', type:'outfit', price:56, desc:'帽子槽 · 普通 · 评分 16', slot:'hat', outfit:'hat', score:16, rarity:'普通' },
+  hat_common_3: { name:'帽子·普通4', icon:'🎓', type:'outfit', price:64, desc:'帽子槽 · 普通 · 评分 19', slot:'hat', outfit:'hat', score:19, rarity:'普通' },
+  hat_common_4: { name:'帽子·普通5', icon:'👑', type:'outfit', price:72, desc:'帽子槽 · 普通 · 评分 22', slot:'hat', outfit:'hat', score:22, rarity:'普通' },
+  hat_rare_0: { name:'帽子·稀有1', icon:'👒', type:'outfit', price:100, desc:'帽子槽 · 稀有 · 评分 25', slot:'hat', outfit:'hat', score:25, rarity:'稀有' },
+  hat_rare_1: { name:'帽子·稀有2', icon:'🧢', type:'outfit', price:108, desc:'帽子槽 · 稀有 · 评分 28', slot:'hat', outfit:'hat', score:28, rarity:'稀有' },
+  hat_rare_2: { name:'帽子·稀有3', icon:'🎓', type:'outfit', price:116, desc:'帽子槽 · 稀有 · 评分 31', slot:'hat', outfit:'hat', score:31, rarity:'稀有' },
+  hat_rare_3: { name:'帽子·稀有4', icon:'👑', type:'outfit', price:124, desc:'帽子槽 · 稀有 · 评分 34', slot:'hat', outfit:'hat', score:34, rarity:'稀有' },
+  hat_rare_4: { name:'帽子·稀有5', icon:'🎩', type:'outfit', price:132, desc:'帽子槽 · 稀有 · 评分 37', slot:'hat', outfit:'hat', score:37, rarity:'稀有' },
+  hat_epic_0: { name:'帽子·史诗1', icon:'🧢', type:'outfit', price:220, desc:'帽子槽 · 史诗 · 评分 50', slot:'hat', outfit:'hat', score:50, rarity:'史诗' },
+  hat_epic_1: { name:'帽子·史诗2', icon:'🎓', type:'outfit', price:228, desc:'帽子槽 · 史诗 · 评分 53', slot:'hat', outfit:'hat', score:53, rarity:'史诗' },
+  hat_epic_2: { name:'帽子·史诗3', icon:'👑', type:'outfit', price:236, desc:'帽子槽 · 史诗 · 评分 56', slot:'hat', outfit:'hat', score:56, rarity:'史诗' },
+  hat_epic_3: { name:'帽子·史诗4', icon:'🎩', type:'outfit', price:244, desc:'帽子槽 · 史诗 · 评分 59', slot:'hat', outfit:'hat', score:59, rarity:'史诗' },
+  hat_epic_4: { name:'帽子·史诗5', icon:'👒', type:'outfit', price:252, desc:'帽子槽 · 史诗 · 评分 62', slot:'hat', outfit:'hat', score:62, rarity:'史诗' },
+  hat_legend_0: { name:'帽子·传说1', icon:'🎓', type:'outfit', price:450, desc:'帽子槽 · 传说 · 评分 90', slot:'hat', outfit:'hat', score:90, rarity:'传说' },
+  hat_legend_1: { name:'帽子·传说2', icon:'👑', type:'outfit', price:458, desc:'帽子槽 · 传说 · 评分 93', slot:'hat', outfit:'hat', score:93, rarity:'传说' },
+  hat_legend_2: { name:'帽子·传说3', icon:'🎩', type:'outfit', price:466, desc:'帽子槽 · 传说 · 评分 96', slot:'hat', outfit:'hat', score:96, rarity:'传说' },
+  hat_legend_3: { name:'帽子·传说4', icon:'👒', type:'outfit', price:474, desc:'帽子槽 · 传说 · 评分 99', slot:'hat', outfit:'hat', score:99, rarity:'传说' },
+  hat_legend_4: { name:'帽子·传说5', icon:'🧢', type:'outfit', price:482, desc:'帽子槽 · 传说 · 评分 102', slot:'hat', outfit:'hat', score:102, rarity:'传说' },
+  glass_common_0: { name:'眼镜·普通1', icon:'👓', type:'outfit', price:40, desc:'眼镜槽 · 普通 · 评分 10', slot:'glass', outfit:'glass', score:10, rarity:'普通' },
+  glass_common_1: { name:'眼镜·普通2', icon:'🕶', type:'outfit', price:48, desc:'眼镜槽 · 普通 · 评分 13', slot:'glass', outfit:'glass', score:13, rarity:'普通' },
+  glass_common_2: { name:'眼镜·普通3', icon:'🥽', type:'outfit', price:56, desc:'眼镜槽 · 普通 · 评分 16', slot:'glass', outfit:'glass', score:16, rarity:'普通' },
+  glass_common_3: { name:'眼镜·普通4', icon:'🔍', type:'outfit', price:64, desc:'眼镜槽 · 普通 · 评分 19', slot:'glass', outfit:'glass', score:19, rarity:'普通' },
+  glass_common_4: { name:'眼镜·普通5', icon:'👓', type:'outfit', price:72, desc:'眼镜槽 · 普通 · 评分 22', slot:'glass', outfit:'glass', score:22, rarity:'普通' },
+  glass_rare_0: { name:'眼镜·稀有1', icon:'🕶', type:'outfit', price:100, desc:'眼镜槽 · 稀有 · 评分 25', slot:'glass', outfit:'glass', score:25, rarity:'稀有' },
+  glass_rare_1: { name:'眼镜·稀有2', icon:'🥽', type:'outfit', price:108, desc:'眼镜槽 · 稀有 · 评分 28', slot:'glass', outfit:'glass', score:28, rarity:'稀有' },
+  glass_rare_2: { name:'眼镜·稀有3', icon:'🔍', type:'outfit', price:116, desc:'眼镜槽 · 稀有 · 评分 31', slot:'glass', outfit:'glass', score:31, rarity:'稀有' },
+  glass_rare_3: { name:'眼镜·稀有4', icon:'👓', type:'outfit', price:124, desc:'眼镜槽 · 稀有 · 评分 34', slot:'glass', outfit:'glass', score:34, rarity:'稀有' },
+  glass_rare_4: { name:'眼镜·稀有5', icon:'🕶', type:'outfit', price:132, desc:'眼镜槽 · 稀有 · 评分 37', slot:'glass', outfit:'glass', score:37, rarity:'稀有' },
+  glass_epic_0: { name:'眼镜·史诗1', icon:'🥽', type:'outfit', price:220, desc:'眼镜槽 · 史诗 · 评分 50', slot:'glass', outfit:'glass', score:50, rarity:'史诗' },
+  glass_epic_1: { name:'眼镜·史诗2', icon:'🔍', type:'outfit', price:228, desc:'眼镜槽 · 史诗 · 评分 53', slot:'glass', outfit:'glass', score:53, rarity:'史诗' },
+  glass_epic_2: { name:'眼镜·史诗3', icon:'👓', type:'outfit', price:236, desc:'眼镜槽 · 史诗 · 评分 56', slot:'glass', outfit:'glass', score:56, rarity:'史诗' },
+  glass_epic_3: { name:'眼镜·史诗4', icon:'🕶', type:'outfit', price:244, desc:'眼镜槽 · 史诗 · 评分 59', slot:'glass', outfit:'glass', score:59, rarity:'史诗' },
+  glass_epic_4: { name:'眼镜·史诗5', icon:'🥽', type:'outfit', price:252, desc:'眼镜槽 · 史诗 · 评分 62', slot:'glass', outfit:'glass', score:62, rarity:'史诗' },
+  glass_legend_0: { name:'眼镜·传说1', icon:'🔍', type:'outfit', price:450, desc:'眼镜槽 · 传说 · 评分 90', slot:'glass', outfit:'glass', score:90, rarity:'传说' },
+  glass_legend_1: { name:'眼镜·传说2', icon:'👓', type:'outfit', price:458, desc:'眼镜槽 · 传说 · 评分 93', slot:'glass', outfit:'glass', score:93, rarity:'传说' },
+  glass_legend_2: { name:'眼镜·传说3', icon:'🕶', type:'outfit', price:466, desc:'眼镜槽 · 传说 · 评分 96', slot:'glass', outfit:'glass', score:96, rarity:'传说' },
+  glass_legend_3: { name:'眼镜·传说4', icon:'🥽', type:'outfit', price:474, desc:'眼镜槽 · 传说 · 评分 99', slot:'glass', outfit:'glass', score:99, rarity:'传说' },
+  glass_legend_4: { name:'眼镜·传说5', icon:'🔍', type:'outfit', price:482, desc:'眼镜槽 · 传说 · 评分 102', slot:'glass', outfit:'glass', score:102, rarity:'传说' },
+  neck_common_0: { name:'颈饰·普通1', icon:'🎀', type:'outfit', price:40, desc:'颈饰槽 · 普通 · 评分 10', slot:'neck', outfit:'neck', score:10, rarity:'普通' },
+  neck_common_1: { name:'颈饰·普通2', icon:'🧣', type:'outfit', price:48, desc:'颈饰槽 · 普通 · 评分 13', slot:'neck', outfit:'neck', score:13, rarity:'普通' },
+  neck_common_2: { name:'颈饰·普通3', icon:'📿', type:'outfit', price:56, desc:'颈饰槽 · 普通 · 评分 16', slot:'neck', outfit:'neck', score:16, rarity:'普通' },
+  neck_common_3: { name:'颈饰·普通4', icon:'🔗', type:'outfit', price:64, desc:'颈饰槽 · 普通 · 评分 19', slot:'neck', outfit:'neck', score:19, rarity:'普通' },
+  neck_common_4: { name:'颈饰·普通5', icon:'🎀', type:'outfit', price:72, desc:'颈饰槽 · 普通 · 评分 22', slot:'neck', outfit:'neck', score:22, rarity:'普通' },
+  neck_rare_0: { name:'颈饰·稀有1', icon:'🧣', type:'outfit', price:100, desc:'颈饰槽 · 稀有 · 评分 25', slot:'neck', outfit:'neck', score:25, rarity:'稀有' },
+  neck_rare_1: { name:'颈饰·稀有2', icon:'📿', type:'outfit', price:108, desc:'颈饰槽 · 稀有 · 评分 28', slot:'neck', outfit:'neck', score:28, rarity:'稀有' },
+  neck_rare_2: { name:'颈饰·稀有3', icon:'🔗', type:'outfit', price:116, desc:'颈饰槽 · 稀有 · 评分 31', slot:'neck', outfit:'neck', score:31, rarity:'稀有' },
+  neck_rare_3: { name:'颈饰·稀有4', icon:'🎀', type:'outfit', price:124, desc:'颈饰槽 · 稀有 · 评分 34', slot:'neck', outfit:'neck', score:34, rarity:'稀有' },
+  neck_rare_4: { name:'颈饰·稀有5', icon:'🧣', type:'outfit', price:132, desc:'颈饰槽 · 稀有 · 评分 37', slot:'neck', outfit:'neck', score:37, rarity:'稀有' },
+  neck_epic_0: { name:'颈饰·史诗1', icon:'📿', type:'outfit', price:220, desc:'颈饰槽 · 史诗 · 评分 50', slot:'neck', outfit:'neck', score:50, rarity:'史诗' },
+  neck_epic_1: { name:'颈饰·史诗2', icon:'🔗', type:'outfit', price:228, desc:'颈饰槽 · 史诗 · 评分 53', slot:'neck', outfit:'neck', score:53, rarity:'史诗' },
+  neck_epic_2: { name:'颈饰·史诗3', icon:'🎀', type:'outfit', price:236, desc:'颈饰槽 · 史诗 · 评分 56', slot:'neck', outfit:'neck', score:56, rarity:'史诗' },
+  neck_epic_3: { name:'颈饰·史诗4', icon:'🧣', type:'outfit', price:244, desc:'颈饰槽 · 史诗 · 评分 59', slot:'neck', outfit:'neck', score:59, rarity:'史诗' },
+  neck_epic_4: { name:'颈饰·史诗5', icon:'📿', type:'outfit', price:252, desc:'颈饰槽 · 史诗 · 评分 62', slot:'neck', outfit:'neck', score:62, rarity:'史诗' },
+  neck_legend_0: { name:'颈饰·传说1', icon:'🔗', type:'outfit', price:450, desc:'颈饰槽 · 传说 · 评分 90', slot:'neck', outfit:'neck', score:90, rarity:'传说' },
+  neck_legend_1: { name:'颈饰·传说2', icon:'🎀', type:'outfit', price:458, desc:'颈饰槽 · 传说 · 评分 93', slot:'neck', outfit:'neck', score:93, rarity:'传说' },
+  neck_legend_2: { name:'颈饰·传说3', icon:'🧣', type:'outfit', price:466, desc:'颈饰槽 · 传说 · 评分 96', slot:'neck', outfit:'neck', score:96, rarity:'传说' },
+  neck_legend_3: { name:'颈饰·传说4', icon:'📿', type:'outfit', price:474, desc:'颈饰槽 · 传说 · 评分 99', slot:'neck', outfit:'neck', score:99, rarity:'传说' },
+  neck_legend_4: { name:'颈饰·传说5', icon:'🔗', type:'outfit', price:482, desc:'颈饰槽 · 传说 · 评分 102', slot:'neck', outfit:'neck', score:102, rarity:'传说' },
+  hand_common_0: { name:'手持·普通1', icon:'🪄', type:'outfit', price:40, desc:'手持槽 · 普通 · 评分 10', slot:'hand', outfit:'hand', score:10, rarity:'普通' },
+  hand_common_1: { name:'手持·普通2', icon:'🌹', type:'outfit', price:48, desc:'手持槽 · 普通 · 评分 13', slot:'hand', outfit:'hand', score:13, rarity:'普通' },
+  hand_common_2: { name:'手持·普通3', icon:'📚', type:'outfit', price:56, desc:'手持槽 · 普通 · 评分 16', slot:'hand', outfit:'hand', score:16, rarity:'普通' },
+  hand_common_3: { name:'手持·普通4', icon:'☂️', type:'outfit', price:64, desc:'手持槽 · 普通 · 评分 19', slot:'hand', outfit:'hand', score:19, rarity:'普通' },
+  hand_common_4: { name:'手持·普通5', icon:'🪄', type:'outfit', price:72, desc:'手持槽 · 普通 · 评分 22', slot:'hand', outfit:'hand', score:22, rarity:'普通' },
+  hand_rare_0: { name:'手持·稀有1', icon:'🌹', type:'outfit', price:100, desc:'手持槽 · 稀有 · 评分 25', slot:'hand', outfit:'hand', score:25, rarity:'稀有' },
+  hand_rare_1: { name:'手持·稀有2', icon:'📚', type:'outfit', price:108, desc:'手持槽 · 稀有 · 评分 28', slot:'hand', outfit:'hand', score:28, rarity:'稀有' },
+  hand_rare_2: { name:'手持·稀有3', icon:'☂️', type:'outfit', price:116, desc:'手持槽 · 稀有 · 评分 31', slot:'hand', outfit:'hand', score:31, rarity:'稀有' },
+  hand_rare_3: { name:'手持·稀有4', icon:'🪄', type:'outfit', price:124, desc:'手持槽 · 稀有 · 评分 34', slot:'hand', outfit:'hand', score:34, rarity:'稀有' },
+  hand_rare_4: { name:'手持·稀有5', icon:'🌹', type:'outfit', price:132, desc:'手持槽 · 稀有 · 评分 37', slot:'hand', outfit:'hand', score:37, rarity:'稀有' },
+  hand_epic_0: { name:'手持·史诗1', icon:'📚', type:'outfit', price:220, desc:'手持槽 · 史诗 · 评分 50', slot:'hand', outfit:'hand', score:50, rarity:'史诗' },
+  hand_epic_1: { name:'手持·史诗2', icon:'☂️', type:'outfit', price:228, desc:'手持槽 · 史诗 · 评分 53', slot:'hand', outfit:'hand', score:53, rarity:'史诗' },
+  hand_epic_2: { name:'手持·史诗3', icon:'🪄', type:'outfit', price:236, desc:'手持槽 · 史诗 · 评分 56', slot:'hand', outfit:'hand', score:56, rarity:'史诗' },
+  hand_epic_3: { name:'手持·史诗4', icon:'🌹', type:'outfit', price:244, desc:'手持槽 · 史诗 · 评分 59', slot:'hand', outfit:'hand', score:59, rarity:'史诗' },
+  hand_epic_4: { name:'手持·史诗5', icon:'📚', type:'outfit', price:252, desc:'手持槽 · 史诗 · 评分 62', slot:'hand', outfit:'hand', score:62, rarity:'史诗' },
+  hand_legend_0: { name:'手持·传说1', icon:'☂️', type:'outfit', price:450, desc:'手持槽 · 传说 · 评分 90', slot:'hand', outfit:'hand', score:90, rarity:'传说' },
+  hand_legend_1: { name:'手持·传说2', icon:'🪄', type:'outfit', price:458, desc:'手持槽 · 传说 · 评分 93', slot:'hand', outfit:'hand', score:93, rarity:'传说' },
+  hand_legend_2: { name:'手持·传说3', icon:'🌹', type:'outfit', price:466, desc:'手持槽 · 传说 · 评分 96', slot:'hand', outfit:'hand', score:96, rarity:'传说' },
+  hand_legend_3: { name:'手持·传说4', icon:'📚', type:'outfit', price:474, desc:'手持槽 · 传说 · 评分 99', slot:'hand', outfit:'hand', score:99, rarity:'传说' },
+  hand_legend_4: { name:'手持·传说5', icon:'☂️', type:'outfit', price:482, desc:'手持槽 · 传说 · 评分 102', slot:'hand', outfit:'hand', score:102, rarity:'传说' },
+  fx_common_0: { name:'特效·普通1', icon:'✨', type:'outfit', price:40, desc:'特效槽 · 普通 · 评分 10', slot:'fx', outfit:'halo', score:10, rarity:'普通' },
+  fx_common_1: { name:'特效·普通2', icon:'😇', type:'outfit', price:48, desc:'特效槽 · 普通 · 评分 13', slot:'fx', outfit:'wings', score:13, rarity:'普通' },
+  fx_common_2: { name:'特效·普通3', icon:'🕊️', type:'outfit', price:56, desc:'特效槽 · 普通 · 评分 16', slot:'fx', outfit:'halo', score:16, rarity:'普通' },
+  fx_common_3: { name:'特效·普通4', icon:'🌟', type:'outfit', price:64, desc:'特效槽 · 普通 · 评分 19', slot:'fx', outfit:'wings', score:19, rarity:'普通' },
+  fx_common_4: { name:'特效·普通5', icon:'💫', type:'outfit', price:72, desc:'特效槽 · 普通 · 评分 22', slot:'fx', outfit:'halo', score:22, rarity:'普通' },
+  fx_rare_0: { name:'特效·稀有1', icon:'😇', type:'outfit', price:100, desc:'特效槽 · 稀有 · 评分 25', slot:'fx', outfit:'halo', score:25, rarity:'稀有' },
+  fx_rare_1: { name:'特效·稀有2', icon:'🕊️', type:'outfit', price:108, desc:'特效槽 · 稀有 · 评分 28', slot:'fx', outfit:'wings', score:28, rarity:'稀有' },
+  fx_rare_2: { name:'特效·稀有3', icon:'🌟', type:'outfit', price:116, desc:'特效槽 · 稀有 · 评分 31', slot:'fx', outfit:'halo', score:31, rarity:'稀有' },
+  fx_rare_3: { name:'特效·稀有4', icon:'💫', type:'outfit', price:124, desc:'特效槽 · 稀有 · 评分 34', slot:'fx', outfit:'wings', score:34, rarity:'稀有' },
+  fx_rare_4: { name:'特效·稀有5', icon:'🔥', type:'outfit', price:132, desc:'特效槽 · 稀有 · 评分 37', slot:'fx', outfit:'halo', score:37, rarity:'稀有' },
+  fx_epic_0: { name:'特效·史诗1', icon:'🕊️', type:'outfit', price:220, desc:'特效槽 · 史诗 · 评分 50', slot:'fx', outfit:'halo', score:50, rarity:'史诗' },
+  fx_epic_1: { name:'特效·史诗2', icon:'🌟', type:'outfit', price:228, desc:'特效槽 · 史诗 · 评分 53', slot:'fx', outfit:'wings', score:53, rarity:'史诗' },
+  fx_epic_2: { name:'特效·史诗3', icon:'💫', type:'outfit', price:236, desc:'特效槽 · 史诗 · 评分 56', slot:'fx', outfit:'halo', score:56, rarity:'史诗' },
+  fx_epic_3: { name:'特效·史诗4', icon:'🔥', type:'outfit', price:244, desc:'特效槽 · 史诗 · 评分 59', slot:'fx', outfit:'wings', score:59, rarity:'史诗' },
+  fx_epic_4: { name:'特效·史诗5', icon:'❄️', type:'outfit', price:252, desc:'特效槽 · 史诗 · 评分 62', slot:'fx', outfit:'halo', score:62, rarity:'史诗' },
+  fx_legend_0: { name:'特效·传说1', icon:'🌟', type:'outfit', price:450, desc:'特效槽 · 传说 · 评分 90', slot:'fx', outfit:'halo', score:90, rarity:'传说' },
+  fx_legend_1: { name:'特效·传说2', icon:'💫', type:'outfit', price:458, desc:'特效槽 · 传说 · 评分 93', slot:'fx', outfit:'wings', score:93, rarity:'传说' },
+  fx_legend_2: { name:'特效·传说3', icon:'🔥', type:'outfit', price:466, desc:'特效槽 · 传说 · 评分 96', slot:'fx', outfit:'halo', score:96, rarity:'传说' },
+  fx_legend_3: { name:'特效·传说4', icon:'❄️', type:'outfit', price:474, desc:'特效槽 · 传说 · 评分 99', slot:'fx', outfit:'wings', score:99, rarity:'传说' },
+  fx_legend_4: { name:'特效·传说5', icon:'🌈', type:'outfit', price:482, desc:'特效槽 · 传说 · 评分 102', slot:'fx', outfit:'halo', score:102, rarity:'传说' },
+};
+const JOBS = [
+  { key:'cafe',   name:'咖啡店打工', icon:'☕', duration:60,  coins:20, exp:10, energy:15, mood:-5,  desc:'1分钟 · 20金币' },
+  { key:'deliver',name:'快递小哥',   icon:'📦', duration:180, coins:60, exp:25, energy:25, mood:-8,  desc:'3分钟 · 60金币' },
+  { key:'stream', name:'直播营业',   icon:'📱', duration:300, coins:120,exp:50, energy:35, mood:-12, desc:'5分钟 · 120金币' },
+  { key:'guard',  name:'守护数据库', icon:'🛡', duration:600, coins:280,exp:100,energy:50, mood:-18, desc:'10分钟 · 280金币' }
+];
+// ===== 服装系统：同一角色的不同模型外观，点击切换 =====
+const OUTFIT_FAMILIES = {
+  'Mao': ['Mao', 'mao_sakura', 'mao_mint', 'mao_crimson', 'mao_gold', 'niziiro_mao']
+};
+// 当前角色可选的服装（外观）列表
+function availableOutfits(modelName) {
+  // 正向或反向查找家族（切到变体后仍能列出同一角色的所有衣服）
+  let family = OUTFIT_FAMILIES[modelName];
+  if (!family) {
+    for (const k of Object.keys(OUTFIT_FAMILIES)) {
+      if (OUTFIT_FAMILIES[k].includes(modelName)) { family = OUTFIT_FAMILIES[k]; break; }
+    }
+  }
+  family = family || [modelName];
+  return family.filter(n => !!findModelFile(n)).map(n => ({
+    name: n, display: modelDisplayName(n),
+    current: n === modelName,
+    thumb: fs.existsSync(path.join(RES, 'assets', 'live2d', '.thumbs', n + '.png'))
+      ? path.join(RES, 'assets', 'live2d', '.thumbs', n + '.png') : null
+  }));
+}
+function switchOutfit(modelName) {
+  if (!findModelFile(modelName)) return { ok:false, msg:'该服装不存在' };
+  setLive2dModel(modelName);
+  return { ok:true, msg:'已换上：' + modelDisplayName(modelName) };
+}
+
+// ===== 装扮评分系统 =====
+const EQUIP_SLOTS = [
+  { key:'hat',  name:'帽子', icon:'🎩' },
+  { key:'glass',name:'眼镜', icon:'👓' },
+  { key:'neck', name:'颈饰', icon:'🎀' },
+  { key:'hand', name:'手持', icon:'🪄' },
+  { key:'fx',   name:'特效', icon:'✨' }
+];
+const SCORE_RANKS = [
+  { min: 0,  name:'朴素无华' }, { min: 30, name:'初具风格' },
+  { min: 70, name:'清新脱俗' }, { min: 130,name:'光彩照人' },
+  { min: 220,name:'华丽贵族' }, { min: 350,name:'绝代风华' }
+];
+function outfitScore() {
+  const st = petState();
+  const eq = st.equipped || {};
+  let total = 0;
+  const pieces = [];
+  Object.keys(eq).forEach(slot => {
+    const key = eq[slot];
+    const it = ITEMS[key];
+    if (it && it.type === 'outfit') { total += it.score || 0; pieces.push({ slot, key, name:it.name, icon:it.icon, score:it.score, rarity:it.rarity }); }
+  });
+  const rank = [...SCORE_RANKS].reverse().find(r => total >= r.min) || SCORE_RANKS[0];
+  return { total, rank:rank.name, pieces, slots:EQUIP_SLOTS, maxPieces:EQUIP_SLOTS.length };
+}
+function equipItem(key) {
+  const it = ITEMS[key];
+  if (!it || it.type !== 'outfit') return { ok:false, msg:'这不是装扮物品' };
+  if (itemCount(key) < 1) return { ok:false, msg:'背包里没有这件装扮' };
+  const st = petState();
+  if (!st.equipped) st.equipped = {};
+  // 同槽位旧装扮脱下（回到背包）
+  const old = st.equipped[it.slot];
+  if (old && old !== key) addItem(old, 1);
+  if (itemCount(key) > 0) inventory[key]--;
+  if (inventory[key] <= 0) delete inventory[key];
+  st.equipped[it.slot] = key;
+  st.outfit = it.outfit || 'none';
+  _taskProgress.dress = (_taskProgress.dress || 0) + 1;
+  saveSettings();
+  const sc = outfitScore();
+  if (ballWindow && !ballWindow.isDestroyed()) {
+    ballWindow.webContents.send('ball-interact', { kind:'outfit', msg:'换上'+it.name+'！评分 '+sc.total, outfit:st.outfit });
+  }
+  return { ok:true, msg:`穿上${it.name}！装扮评分 ${sc.total}（${sc.rank}）`, score:sc };
+}
+function unequipSlot(slot) {
+  const st = petState();
+  if (!st.equipped || !st.equipped[slot]) return { ok:false, msg:'该槽位没有装扮' };
+  const key = st.equipped[slot];
+  addItem(key, 1); delete st.equipped[slot];
+  saveSettings();
+  return { ok:true, msg:'已脱下装扮', score:outfitScore() };
+}
+// 背包格子
+function bagLayout() {
+  const items = Object.keys(inventory).filter(k => inventory[k] > 0);
+  const slots = {};
+  // 优先使用持久化位置（过滤掉已不存在的物品）
+  Object.keys(bagSlots).forEach(idx => {
+    const k = bagSlots[idx];
+    if (k && inventory[k] > 0 && items.includes(k) && !Object.values(slots).includes(k)) slots[idx] = k;
+  });
+  // 剩余物品自动填入空位
+  items.forEach(k => {
+    if (Object.values(slots).includes(k)) return;
+    for (let i = 0; i < 30; i++) { if (slots[i] === undefined) { slots[i] = k; break; } }
+  });
+  return slots;
+}
+function moveBagSlot(from, to) {
+  // 先按当前布局初始化（确保 from/to 都有实际物品 key）
+  bagSlots = bagLayout();
+  const a = bagSlots[from], b = bagSlots[to];
+  if (b !== undefined) bagSlots[from] = b; else delete bagSlots[from];
+  if (a !== undefined) bagSlots[to] = a; else delete bagSlots[to];
+  saveSettings();
+  return { ok:true };
+}
+
+function addItem(key, n) { inventory[key] = (inventory[key] || 0) + (n || 1); }
+function itemCount(key) { return inventory[key] || 0; }
+function buyItem(key, n) {
+  const it = ITEMS[key];
+  if (!it) return { ok:false, msg:'物品不存在' };
+  const cnt = Math.max(1, Math.min(n || 1, 99));
+  const cost = it.price * cnt;
+  if (coins < cost) return { ok:false, msg:`金币不足，需要 ${cost} 金币` };
+  coins -= cost; addItem(key, cnt); _taskProgress.shop = (_taskProgress.shop || 0) + 1; saveSettings();
+  return { ok:true, msg:`购买了 ${cnt} 个${it.name}，花费 ${cost} 金币` };
+}
+function useItem(key) {
+  const it = ITEMS[key];
+  if (!it) return { ok:false, msg:'物品不存在' };
+  if (itemCount(key) < 1) return { ok:false, msg:'背包里没有这个物品' };
+  const st = petState();
+  inventory[key]--; if (inventory[key] <= 0) delete inventory[key];
+  if (it.type === 'outfit') _taskProgress.dress = (_taskProgress.dress || 0) + 1;
+  let msg = '';
+  if (it.mood) st.mood = Math.min(100, st.mood + it.mood);
+  if (it.affection) st.affection += it.affection;
+  if (it.energy) st.energy = Math.min(100, st.energy + it.energy);
+  if (it.exp) {
+    petGrowth.exp = (petGrowth.exp || 0) + it.exp;
+    const ns = stageForExp(petGrowth.exp);
+    if (ns > petGrowth.level) petGrowth.level = ns;
+  }
+  if (it.coins) coins += it.coins;
+  if (it.outfit) {
+    st.outfit = it.outfit;
+    if (!st.equipped) st.equipped = {};
+    st.equipped[it.slot || 'hat'] = key;   // 装扮槽位记录物品 key（用于评分）
+  }
+  if (it.type === 'food') st.fedAt = Date.now();
+  st.pettedAt = Date.now();
+  msg = smartLine(it.type === 'outfit' ? 'outfit' : 'gift', st);
+  saveSettings();
+  if (ballWindow && !ballWindow.isDestroyed()) {
+    ballWindow.webContents.send('ball-interact', { kind:'item', msg, item:it.icon, outfit:st.outfit, mood:st.mood });
+  }
+  return { ok:true, msg, state:st };
+}
+function startWork(jobKey) {
+  const job = JOBS.find(j => j.key === jobKey);
+  if (!job) return { ok:false, msg:'工作不存在' };
+  if (workState.active) return { ok:false, msg:'桌宠正在打工中' };
+  const st = petState();
+  if (st.energy < job.energy) return { ok:false, msg:`体力不足，需要 ${job.energy} 点` };
+  st.energy -= job.energy; st.mood = Math.max(0, st.mood + job.mood);
+  _taskProgress.work = (_taskProgress.work || 0) + 1;
+  workState = { active:true, job:jobKey, endsAt:Date.now() + job.duration * 1000 };
+  saveSettings();
+  if (ballWindow && !ballWindow.isDestroyed()) {
+    ballWindow.webContents.send('ball-interact', { kind:'work', msg:'我去打工啦！' });
+  }
+  return { ok:true, msg:`${job.name}开始！${job.duration}秒后回来` };
+}
+function finishWork() {
+  const job = JOBS.find(j => j.key === workState.job);
+  if (!job) { workState = { active:false, job:'', endsAt:0 }; saveSettings(); return null; }
+  coins += job.coins;
+  petGrowth.exp = (petGrowth.exp || 0) + job.exp;
+  const ns = stageForExp(petGrowth.exp);
+  if (ns > petGrowth.level) petGrowth.level = ns;
+  workState = { active:false, job:'', endsAt:0 };
+  saveSettings();
+  const msg = `打工结束！赚了 ${job.coins} 金币，经验 +${job.exp}`;
+  if (ballWindow && !ballWindow.isDestroyed()) {
+    ballWindow.webContents.send('ball-interact', { kind:'workdone', msg });
+  }
+  return { msg, coins:job.coins, exp:job.exp };
+}
+let _workTimer = null;
+function startWorkLoop() {
+  if (_workTimer) return;
+  _workTimer = setInterval(() => {
+    if (workState.active && Date.now() >= workState.endsAt) finishWork();
+  }, 2000);
+}
+
+const OUTFITS = [
+  { key: 'none',  name: '无装扮', icon: '○' },
+  { key: 'hat',   name: '小帽子', icon: '🎩' },
+  { key: 'bow',   name: '蝴蝶结', icon: '🎀' },
+  { key: 'glass', name: '眼镜',   icon: '👓' },
+  { key: 'crown', name: '王冠',   icon: '👑' }
+];
+function petState(name) {
+  const n = name || live2dModel;
+  if (!petBond[n]) petBond[n] = { affection: 0, mood: 60, energy: 100, fedAt: 0, pettedAt: 0, outfit: 'none' };
+  if (typeof petBond[n].energy !== 'number') petBond[n].energy = 100;
+  return petBond[n];
+}
+function moodLabel(mood) {
+  if (mood >= 85) return '开心';
+  if (mood >= 65) return '愉快';
+  if (mood >= 40) return '平静';
+  if (mood >= 20) return '有点低落';
+  return '需要陪伴';
+}
+function affectionTitle(aff) {
+  if (aff >= 100) return '生死之交';
+  if (aff >= 60) return '亲密伙伴';
+  if (aff >= 30) return '好朋友';
+  if (aff >= 10) return '有点熟悉';
+  return '初识';
+}
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+// ===== 智能台词：按心情 / 状态 / 时间 / 好感度选择 =====
+const TALK_LINES = {
+  // 时间段（早/午/晚/深夜）— 各 6 条，24
+  morning: [
+    '早上好呀！今天也要元气满满~', '醒啦？我等你很久了哦', '早安~昨晚睡得好吗？',
+    '新的一天开始了，打起精神来！', '早起的你最棒啦~', '早安安，要喝杯热茶吗？'
+  ],
+  noon: [
+    '中午啦，记得吃饭哦~', '午后阳光真好，一起发呆吧', '吃过午饭了吗？',
+    '中午好~休息一下眼睛吧', '这个点最适合午睡了…', '午餐时间到！补充能量~'
+  ],
+  evening: [
+    '晚上好~辛苦一天了', '天黑了，要不要休息一下？', '陪我看星星吗？',
+    '傍晚的天空好漂亮呀', '晚上好，今天过得怎么样？', '该吃晚饭啦~'
+  ],
+  night: [
+    '这么晚还不睡呀？', '夜深了，我也困了…', '早点休息，别熬夜哦',
+    '月亮出来了，好安静呀', '再不睡我可要睡着了zzZ', '深夜的你，在想什么呢？'
+  ],
+  // 心情状态 — 4 组各 8 条，32
+  happy: [
+    '嘿嘿，今天超开心！', '跟你在一起就很快乐~', '心情好到想转圈圈！',
+    '嘻嘻嘻~好高兴呀', '今天天气心情都好棒！', '快乐要分享给你！',
+    '啦啦啦~唱歌给你听', '笑得停不下来了~'
+  ],
+  calm: [
+    '静静待着也很好呢', '嗯嗯，我在这里', '时间慢慢过~',
+    '这样安静的时光真好', '发呆中…别打扰我~', '嗯~很舒服',
+    '微风拂过的感觉', '一切都很平和呢'
+  ],
+  low: [
+    '有点无聊…陪我玩会儿嘛', '心情不太好，摸摸头就好了', '呜…想要零食',
+    '有点寂寞呢…', '唉，提不起精神…', '能不能陪我说说话？',
+    '今天有点丧…', '我需要一点安慰~'
+  ],
+  tired: [
+    '好累呀…让我歇会儿', '体力见底了，喝点东西吧', '工作好辛苦…',
+    '困得眼睛都睁不开了', '再撑一下下就好…', '让我躺平一会儿~',
+    '浑身酸酸的', '需要充电中…🔋'
+  ],
+  // 打工 / 好感 — 4 组各 8 条，32
+  working: [
+    '我在努力工作哦！', '别打扰我，赚钱呢~', '叮！搬砖中…',
+    '打工ing，请勿打扰', '为了金币冲冲冲！', '今天也要努力赚钱~',
+    '认真工作中（严肃脸）', '马上就好，等我一下！'
+  ],
+  workdone: [
+    '回来啦！', '打工结束~', '累但充实！', '赚到钱啦！',
+    '给你带了小礼物~', '工作完成，求表扬！', '我厉害吧？', '金币到账！'
+  ],
+  highbond: [
+    '你是我的全世界！', '我们是最好的朋友，对吧？', '有你在真好~',
+    '你是我最重要的人', '我们之间的羁绊，谁也拆不散', '只对你撒娇哦~',
+    '想一直陪着你', '你回来我就开心'
+  ],
+  lowbond: [
+    '你好呀，我们还不熟吧？', '嗯…你是谁？', '慢慢来，我们会熟悉的',
+    '初次见面，请多指教', '还有点怕生…', '再靠近一点点~',
+    '你的名字是？', '我们需要多一点了解'
+  ],
+  // 特殊场景 — 4 组各 6 条，24
+  hungry: [
+    '肚子饿了…', '想吃小鱼干~', '有吃的吗？', '咕噜咕噜…', '好想吃点甜的', '饭饭在哪里？'
+  ],
+  sleepy: [
+    '好困呀…', '打个哈欠~', '想睡觉了…', 'zzZ...', '眼皮好重…', '让我眯一会儿'
+  ],
+  gift: [
+    '哇！给我的吗？谢谢！', '好喜欢这个礼物~', '你真贴心！', '收下啦，嘿嘿', '这是什么！好惊喜~', '我会好好珍惜的'
+  ],
+  dressup: [
+    '新装扮好看吗？', '换上衣服感觉不一样了！', '我今天漂亮吗？', '打扮完毕~出发！', '这套搭配怎么样？', '时尚icon就是我~'
+  ]
+};
+function timeOfDay() {
+  const h = new Date().getHours();
+  if (h >= 5 && h < 11) return 'morning';
+  if (h >= 11 && h < 17) return 'noon';
+  if (h >= 17 && h < 22) return 'evening';
+  return 'night';
+}
+// 悬浮情绪台词：带动作/表情描写，鼠标移到桌宠上时显示
+const HOVER_LINES = {
+  happy: ['(眼睛亮晶晶) 你来啦！','(开心地蹦了一下) 今天真开心~','(冲你挥手) 嗨嗨嗨！','(笑眯眯) 看到你就高兴'],
+  calm:  ['(歪头看你) 嗯？','(眨眨眼) 在呢~','(安静地望着你)','(轻轻点头) 你好呀'],
+  low:   ['(低下头) 你终于来了…','(可怜巴巴) 陪陪我嘛','(小声) 我有点寂寞','(拽衣角) 别走嘛'],
+  tired: ['(打哈欠) 好困…','(揉眼睛) 我撑不住啦','(瘫软) 让我歇会儿','(眼皮打架) zzZ…'],
+  working:['(擦汗) 我在忙呢~','(搬东西) 别打扰我！','(认真脸) 赚钱中…','(偷偷瞄你) 等我一下下'],
+  highbond:['(扑过来) 你回来啦！','(脸红) 一直在等你~','(抱住) 不要走嘛','(撒娇) 摸摸头~'],
+  lowbond:['(警惕地后退) 你是谁？','(躲在角落) 有点怕生…','(偷瞄) 你想干嘛？','(小声) 我们还不熟吧']
+};
+function hoverLine(st) {
+  let key = 'calm';
+  if (workState.active) key = 'working';
+  else if (st.energy < 30) key = 'tired';
+  else if (st.mood < 40) key = 'low';
+  else if (st.mood >= 85) key = 'happy';
+  else if (st.affection >= 60) key = 'highbond';
+  else if (st.affection < 10) key = 'lowbond';
+  // 主情绪池 + 其他情绪池混合，避免好感低时只有 4 条反复出现
+  const primary = HOVER_LINES[key];
+  const others = Object.keys(HOVER_LINES).filter(k => k !== key).flatMap(k => HOVER_LINES[k]);
+  const pool = primary.concat(others).filter(x => !_lineHistory.includes(x));
+  const out = pick(pool.length ? pool : primary.concat(others));
+  _lineHistory.push(out); if (_lineHistory.length > 12) _lineHistory.shift();
+  return out;
+}
+
+let _lineHistory = [];   // 最近说过的台词，避免短时间内重复
+const ALL_LINES = Object.values(TALK_LINES).flat();   // 全库 112 条
+function smartLine(kind, st) {
+  let keys = [timeOfDay()];
+  if (workState.active) keys.unshift('working');
+  if (st.energy < 30) keys.unshift('tired');
+  else if (st.mood < 40) keys.unshift('low');
+  else if (st.mood >= 85) keys.unshift('happy');
+  else keys.push('calm');
+  if (st.affection >= 60) keys.push('highbond');
+  else if (st.affection < 10) keys.push('lowbond');
+  const sceneMap = { gift:'gift', outfit:'dressup', workdone:'workdone', work:'working', feed:'hungry' };
+  if (sceneMap[kind]) keys.unshift(sceneMap[kind]);
+  let contextual = keys.flatMap(k => TALK_LINES[k] || []);
+  // 点击/拖拽：混合情境池 + 全库（情境占 40%，全库占 60%），保证多样性
+  let pool;
+  if (kind === 'tap' || kind === 'drag' || kind === 'hover') {
+    const contextPart = contextual.slice(0, Math.max(4, Math.floor(contextual.length * 0.4)));
+    pool = contextPart.concat(ALL_LINES);
+  } else {
+    pool = contextual.length ? contextual : ALL_LINES;
+  }
+  // 排除最近 12 条说过的
+  let candidates = pool.filter(x => !_lineHistory.includes(x));
+  if (!candidates.length) { _lineHistory = []; candidates = pool; }
+  const out = pick(candidates);
+  _lineHistory.push(out);
+  if (_lineHistory.length > 12) _lineHistory.shift();
+  return out;
+}
+
+function petInteract(kind, arg) {
+  noteInteract();
+  const st = petState();
+  const now = Date.now();
+  let msg = '';
+  const last = Math.max(st.fedAt || 0, st.pettedAt || 0);
+  if (last) st.mood = Math.max(0, st.mood - Math.floor((now - last) / 3600000) * 2);
+  if (kind === 'feed') {
+    const food = FOODS.find(f => f.key === arg) || FOODS[0];
+    st.affection += food.affection;
+    st.mood = Math.min(100, st.mood + food.mood);
+    st.fedAt = now;
+    _taskProgress.feed = (_taskProgress.feed || 0) + 1;
+    msg = st.mood >= 85 ? `哇！${food.name}超好吃！` : `吃了${food.name}，心情好多了~`;
+  } else if (kind === 'pet') {
+    if (now - (st.pettedAt || 0) > 60000) st.affection += 2;
+    st.mood = Math.min(100, st.mood + 6);
+    st.pettedAt = now;
+    msg = st.mood >= 85 ? pick(['嘿嘿，再摸一下~','最喜欢摸摸头了！']) : st.mood < 40 ? pick(['谢谢你…感觉好多了','呜…再摸摸']) : pick(['被摸摸头了~','好舒服呀…']);
+  } else if (kind === 'talk') {
+    st.mood = Math.min(100, st.mood + 3);
+    st.pettedAt = now;
+    msg = smartLine('talk', st);
+  } else if (kind === 'outfit') {
+    st.outfit = arg || 'none';
+    const o = OUTFITS.find(x => x.key === st.outfit);
+    msg = '换上了' + (o ? o.name : '无装扮');
+  }
+  saveSettings();
+  if (ballWindow && !ballWindow.isDestroyed()) {
+    ballWindow.webContents.send('ball-interact', { kind, msg, outfit: st.outfit, mood: st.mood });
+  }
+  return { state: petState(), msg };
+}
+
+// ===== 签到与每日任务 =====
+const DAILY_TASKS = [
+  { key: 'interact', name: '互动 3 次',        target: 3,  reward: 20 },
+  { key: 'switch',   name: '切换 2 次角色',    target: 2,  reward: 15 },
+  { key: 'online',   name: '在线 30 分钟',     target: 30, reward: 25 },
+  { key: 'feed',     name: '喂食 2 次',        target: 2,  reward: 20 },
+  { key: 'work',     name: '打工 1 次',        target: 1,  reward: 35 },
+  { key: 'checkin',  name: '完成签到',         target: 1,  reward: 10 },
+  { key: 'shop',     name: '购买 1 件物品',    target: 1,  reward: 15 },
+  { key: 'dress',    name: '更换 1 次装扮',    target: 1,  reward: 20 }
+];
+let _taskProgress = { interact: 0, switch: 0, feed: 0, work: 0, checkin: 0, shop: 0, dress: 0 };
+function todayStr() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+function resetDailyIfNeeded() {
+  const t = todayStr();
+  if (dailyData.taskDate !== t) {
+    dailyData.taskDate = t;
+    dailyData.tasks = {};
+    _taskProgress = { interact: 0, switch: 0, feed: 0, work: 0, checkin: 0, shop: 0, dress: 0 };
+    saveSettings();
+  }
+}
+function taskList() {
+  resetDailyIfNeeded();
+  const onlineMin = Math.floor((petGrowth.onlineMs || 0) / 60000);
+  return DAILY_TASKS.map(t => {
+    const cur = t.key === 'online' ? onlineMin : (_taskProgress[t.key] || 0);
+    const done = !!dailyData.tasks[t.key];
+    let prog = Math.min(cur / t.target, 1);
+    return { key:t.key, name:t.name, target:t.target, reward:t.reward, progress:prog, done:done };
+  });
+}
+// 每日签到奖励池（按天轮换，不重复）
+const CHECKIN_REWARDS = ['candy','fish','tea','ball','rice','cake','flower','energy','book','cakebig','necklace','glass'];
+function todayReward() {
+  const d = new Date();
+  const dayNum = Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
+  return CHECKIN_REWARDS[dayNum % CHECKIN_REWARDS.length];
+}
+function checkin() {
+  const t = todayStr();
+  if (dailyData.lastCheckin === t) return { ok:false, msg:'今天已经签到过了' };
+  const yesterday = new Date(Date.now() - 86400000);
+  const ystr = yesterday.getFullYear()+'-'+String(yesterday.getMonth()+1).padStart(2,'0')+'-'+String(yesterday.getDate()).padStart(2,'0');
+  dailyData.streak = dailyData.lastCheckin === ystr ? (dailyData.streak || 0) + 1 : 1;
+  dailyData.lastCheckin = t;
+  _taskProgress.checkin = 1;
+  const reward = 10 + Math.min(dailyData.streak, 7) * 5;   // 经验
+  petGrowth.exp = (petGrowth.exp || 0) + reward;
+  const ns = stageForExp(petGrowth.exp);
+  if (ns > petGrowth.level) petGrowth.level = ns;
+  // 每日物品奖励
+  const itemKey = todayReward();
+  addItem(itemKey, 1);
+  const it = ITEMS[itemKey];
+  // 每 5 天额外金币
+  let coinBonus = 0;
+  if (dailyData.streak % 5 === 0) { coinBonus = 50 + dailyData.streak * 5; coins += coinBonus; }
+  saveSettings();
+  let msg = `签到第 ${dailyData.streak} 天！经验 +${reward}，获得 ${it.icon}${it.name}`;
+  if (coinBonus) msg += `，连续5天奖励 🪙${coinBonus}！`;
+  return { ok:true, streak:dailyData.streak, reward, item:itemKey, coinBonus, msg };
+}
+function claimTask(key) {
+  resetDailyIfNeeded();
+  if (dailyData.tasks[key]) return { ok:false, msg:'任务奖励已领取' };
+  const t = DAILY_TASKS.find(x => x.key === key);
+  if (!t) return { ok:false, msg:'任务不存在' };
+  const cur = key === 'online' ? Math.floor((petGrowth.onlineMs||0)/60000) : (_taskProgress[key]||0);
+  if (cur < t.target) return { ok:false, msg:'任务还没完成' };
+  dailyData.tasks[key] = true;
+  petGrowth.exp = (petGrowth.exp || 0) + t.reward;
+  const ns = stageForExp(petGrowth.exp);
+  if (ns > petGrowth.level) petGrowth.level = ns;
+  saveSettings();
+  return { ok:true, reward:t.reward, msg:`任务完成！经验 +${t.reward}` };
+}
+function noteInteract() { _taskProgress.interact = (_taskProgress.interact || 0) + 1; }
+function noteSwitch() { _taskProgress.switch = (_taskProgress.switch || 0) + 1; }
+
+// ===== 模型市场：在线浏览与下载角色 =====
+const MODEL_SOURCES = [
+  { key: 'noah', name: '诺亚幻想', path: '诺亚幻想', prefix: 'noah_' },
+  { key: 'azur', name: '碧蓝航线', path: '碧蓝航线 Azue Lane/Azue Lane(JP)', prefix: 'azur_' }
+];
+const GH_API = 'https://api.github.com/repos/Eikanya/live2d-model/contents/';
+const GH_CDN = 'https://cdn.jsdelivr.net/gh/Eikanya/live2d-model@master/';
+let _marketCache = { key: null, items: [], ts: 0 };
+function httpsGet(target, timeout) {
+  return new Promise((resolve, reject) => {
+    const u = url.parse(target);
+    const req = https.get({
+      hostname: u.hostname, path: u.path, method: 'GET',
+      headers: { 'User-Agent': 'GeekHub', 'Accept': 'application/vnd.github+json' }
+    }, res => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        return httpsGet(res.headers.location, timeout).then(resolve, reject);
+      }
+      if (res.statusCode !== 200) { res.resume(); return reject(new Error('HTTP ' + res.statusCode)); }
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => resolve(Buffer.concat(chunks)));
+    });
+    req.setTimeout(timeout || 30000, () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+  });
+}
+async function marketList(sourceKey) {
+  const src = MODEL_SOURCES.find(s => s.key === sourceKey) || MODEL_SOURCES[0];
+  try {
+    const buf = await httpsGet(GH_API + encodeURI(src.path), 30000);
+    const items = JSON.parse(buf.toString('utf-8'));
+    if (!Array.isArray(items)) throw new Error('列表格式异常');
+    return items.filter(e => e.type === 'dir' && !e.name.endsWith('_hx'))
+      .map(e => ({ name: e.name, alias: src.prefix + e.name, key: src.key }));
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+function refsFromJson(j) {
+  const out = [];
+  if (j.FileReferences) {
+    const fr = j.FileReferences;
+    out.push(fr.Moc); (fr.Textures || []).forEach(t => out.push(t));
+    Object.values(fr.Motions || {}).forEach(g => g.forEach(m => out.push(m.File || m)));
+    (fr.Expressions || []).forEach(x => out.push(x.File || x));
+  } else {
+    const m = j.model; out.push(typeof m === 'string' ? m : m && m.file);
+    (j.textures || []).forEach(t => out.push(t));
+    Object.values(j.motions || {}).forEach(g => g.forEach(x => x.file || x));
+  }
+  return out.filter(Boolean);
+}
+async function downloadModel(sourceKey, dirName, alias, progressCb) {
+  const src = MODEL_SOURCES.find(s => s.key === sourceKey) || MODEL_SOURCES[0];
+  const base = src.path + '/' + dirName + '/';
+  const dst = path.join(RES, 'assets', 'live2d', alias);
+  // 找 json
+  let jname = null, j = null;
+  for (const cand of ['model.model.json', '.model.json', dirName + '.model.json', 'model.json']) {
+    try {
+      const buf = await httpsGet(GH_CDN + encodeURI(base + cand), 30000);
+      const parsed = JSON.parse(buf.toString('utf-8'));
+      if (refsFromJson(parsed).length) { jname = cand; j = parsed; break; }
+    } catch (e) {}
+  }
+  if (!j) throw new Error('找不到模型配置');
+  fs.mkdirSync(dst, { recursive: true });
+  fs.writeFileSync(path.join(dst, alias + '.model.json'), JSON.stringify(j));
+  const refs = refsFromJson(j);
+  let done = 0;
+  // 串行下载（避免 CDN 限流），每个失败单独记
+  for (const rel of refs) {
+    const local = path.join(dst, rel.replace(/\//g, path.sep));
+    if (fs.existsSync(local) && fs.statSync(local).size > 0) { done++; continue; }
+    try {
+      const buf = await httpsGet(GH_CDN + encodeURI(base + rel), 90000);
+      fs.mkdirSync(path.dirname(local), { recursive: true });
+      fs.writeFileSync(local, buf);
+    } catch (e) {}
+    done++;
+    if (progressCb) progressCb(done / refs.length);
+  }
+  const missing = refs.filter(r => !fs.existsSync(path.join(dst, r.replace(/\//g, path.sep))));
+  if (missing.length > refs.length / 2) throw new Error('下载不完整');
+  return { alias, files: refs.length, missing: missing.length };
+}
+
+// ===== 全局唤起搜索（Alt+Space） =====
+function createSearchWindow() {
+  if (searchWindow && !searchWindow.isDestroyed()) return searchWindow;
+  const display = screen.getPrimaryDisplay().workAreaSize;
+  searchWindow = new BrowserWindow({
+    width: 620, height: 460,
+    x: Math.round((display.width - 620) / 2), y: Math.round(display.height * 0.18),
+    frame: false, transparent: false, alwaysOnTop: true, resizable: false,
+    show: false, backgroundColor: '#1e1e1e',
+    webPreferences: { preload: path.join(__dirname, 'search-preload.js'), contextIsolation: true }
+  });
+  searchWindow.loadFile(path.join(RES, 'search.html'));
+  searchWindow.on('blur', () => { if (searchWindow && !searchWindow.isDestroyed()) searchWindow.hide(); });
+  searchWindow.on('closed', () => { searchWindow = null; });
+  return searchWindow;
+}
+function toggleSearchWindow() {
+  const win = createSearchWindow();
+  if (win.isVisible()) { win.hide(); return; }
+  win.show(); win.focus();
+  win.webContents.send('search-focused');
+}
+function registerGlobalShortcut() {
+  try {
+    const ok = globalShortcut.register('Ctrl+Alt+Space', toggleSearchWindow);
+    if (!ok) console.warn('[GeekHub] Ctrl+Alt+Space 注册失败（可能被占用）');
+  } catch (e) { console.warn('[GeekHub] 快捷键注册异常:', e.message); }
+}
+
+function openGroupManager() {
+  if (autoSwitchWindow && !autoSwitchWindow.isDestroyed()) { autoSwitchWindow.focus(); return; }
+  autoSwitchWindow = new BrowserWindow({
+    width: 820, height: 640, minWidth: 700, minHeight: 500,
+    title: '切换分组管理', backgroundColor: '#1e1e1e',
+    webPreferences: { preload: path.join(__dirname, 'group-preload.js'), contextIsolation: true }
+  });
+  autoSwitchWindow.loadFile(path.join(RES, 'group-manager.html'));
+  autoSwitchWindow.on('closed', () => { autoSwitchWindow = null; });
+}
+
+// 生成单个模型的缩略图（独立窗口渲染 → 截图保存）
+async function genOneThumb(name) {
+  const dir = path.join(RES, 'assets', 'live2d', '.thumbs');
+  const tp = path.join(dir, name + '.png');
+  if (fs.existsSync(tp)) return true;
+  const info = findModelFile(name);
+  if (!info) return false;
+  thumbTarget = name;
+  const win = new BrowserWindow({
+    width: 240, height: 340, show: false, frame: false, transparent: true,
+    webPreferences: {
+      contextIsolation: true, nodeIntegration: false, webSecurity: false,
+      backgroundThrottling: false,
+      preload: path.join(__dirname, 'ball-preload.js')
+    }
+  });
+  try {
+    const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+    await withTimeout(win.loadFile(path.join(RES, 'live2d.html'), {}), 20000);
+    // 等渲染层就绪：只有真正渲染成功才保存（最多 30 秒）
+    const ok = await withTimeout(win.webContents.executeJavaScript(
+      `new Promise(res=>{const t0=Date.now();const t=setInterval(()=>{` +
+      `if(window.__live2dReady){clearInterval(t);res('ok');}` +
+      `else if(window.__live2dFailed||Date.now()-t0>30000){clearInterval(t);res('fail');}},200)})`, true), 32000);
+    if (ok !== 'ok') { try { fs.unlinkSync(tp); } catch (e) {} return false; }
+    await new Promise(r => setTimeout(r, 900));
+    const img = await withTimeout(win.webContents.capturePage(), 8000);
+    fs.writeFileSync(tp, img.toPNG());
+    return true;
+  } catch (e) { try { fs.unlinkSync(tp); } catch (e2) {} return false; }
+  finally {
+    try { if (win && !win.isDestroyed()) win.destroy(); } catch (e) {}
+    thumbTarget = null;
+    if (pickerWindow && !pickerWindow.isDestroyed()) {
+      pickerWindow.webContents.send('thumb-ready', name);
+    }
+  }
+}
+// 缩略图队列：4 路并发，支持"点单优先"（选择器里滚动到哪个模型就先给它生成）
+let thumbBusy = false;
+const thumbPriority = [];
+async function ensureThumbs() {
+  if (thumbBusy) return; thumbBusy = true;
+  const dir = path.join(RES, 'assets', 'live2d', '.thumbs');
+  fs.mkdirSync(dir, { recursive: true });
+  let targetModels = live2dModels();
+  if (process.env.THUMB_BATCH) {
+    const limit = parseInt(process.env.THUMB_BATCH, 10) || 30;
+    targetModels = targetModels.filter(n => !fs.existsSync(path.join(dir, n + '.png'))).slice(0, limit);
+  } else {
+    targetModels = targetModels.filter(n => !fs.existsSync(path.join(dir, n + '.png')));
+  }
+  let idx = 0;
+  const next = () => {
+    // 优先队列优先
+    while (thumbPriority.length) {
+      const p = thumbPriority.shift();
+      if (p && !fs.existsSync(path.join(dir, p + '.png'))) return p;
+    }
+    return idx < targetModels.length ? targetModels[idx++] : null;
+  };
+  const worker = async () => {
+    for (;;) {
+      const name = next();
+      if (!name) return;
+      await genOneThumb(name);
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  thumbBusy = false;
+}
+// 选择器里滚动到哪个模型，就优先给它生成缩略图
+ipcMain.on('thumb-request', (event, name) => {
+  name = String(name || '');
+  if (!name) return;
+  const dir = path.join(RES, 'assets', 'live2d', '.thumbs');
+  if (fs.existsSync(path.join(dir, name + '.png'))) return;
+  if (!thumbPriority.includes(name)) thumbPriority.push(name);
+  if (!thumbBusy) ensureThumbs();
+});
+// ===== 收藏 / 分组 / 养成 核心逻辑 =====
+function favoritesList() { return favorites.slice(); }
+function toggleFavorite(name) {
+  const i = favorites.indexOf(name);
+  if (i >= 0) favorites.splice(i, 1);
+  else favorites.push(name);
+  saveSettings(); refreshTray();
+  return favorites.indexOf(name) >= 0;
+}
+function isFavorite(name) { return favorites.indexOf(name) >= 0; }
+function switchSources() {
+  const groups = Object.keys(switchGroups).sort();
+  return { groups, current: switchGroup };
+}
+function switchPool() {
+  // 当前切换数据源：指定分组优先，否则用收藏夹
+  let pool = switchGroup && switchGroups[switchGroup] ? switchGroups[switchGroup].slice() : favorites.slice();
+  pool = pool.filter(n => !!findModelFile(n));
+  if (!pool.length) pool = [live2dModel];
+  return pool;
+}
+function doAutoSwitch() {
+  const pool = switchPool();
+  if (pool.length < 2) return;
+  let next = pool[(pool.indexOf(live2dModel) + 1) % pool.length];
+  if (next === live2dModel) next = pool[0];
+  setLive2dModel(next);
+}
+function restartSwitchTimer() {
+  if (switchTimer) { clearInterval(switchTimer); switchTimer = null; }
+  if (petRunMode === 'timer') {
+    switchTimer = setInterval(doAutoSwitch, Math.max(5, switchInterval) * 1000);
+  }
+}
+// ===== 养成：可切换的动漫境界系统 =====
+// 每部作品有自己真实的大境界数与小阶划分；统一用"进度百分比"驱动经验，切换时进度对应
+// 满级需约 3 年在线（在线 1 秒 = 1 经验），2.5 次幂，越往后越难
+const CN_NUM = ['一','二','三','四','五','六','七','八','九','十','十一','十二','十三','十四','十五'];
+// 十档配色（大境界超过 10 时循环取色）
+const REALM_COLORS = ['#9e9e9e','#4caf50','#03a9f4','#2196f3','#3f51b5',
+                      '#9c27b0','#673ab7','#ff9800','#ff5722','#ffd700'];
+const NUM9 = (n) => CN_NUM[n - 1] || String(n);
+// steps: 每大境的小阶称呼数组（数量与叫法按原著）；realms: 大境界名数组
+const LEVEL_SYSTEMS = [
+  { key:'doupo', name:'斗破苍穹', desc:'10 大境界 × 9 星',
+    realms:['斗者','斗师','大斗师','斗灵','斗王','斗皇','斗宗','斗尊','斗圣','斗帝'],
+    steps:Array.from({length:9},(_,i)=>NUM9(i+1)+'星') },
+  { key:'douluo', name:'斗罗大陆', desc:'10 大境界 × 10 级魂力',
+    realms:['魂士','魂师','大魂师','魂尊','魂宗','魂王','魂帝','魂圣','魂斗罗','封号斗罗'],
+    steps:Array.from({length:10},(_,i)=>NUM9(i+1)+'级') },
+  { key:'xianni', name:'仙逆', desc:'10 大境界 × 9 层',
+    realms:['炼气','筑基','结丹','元婴','化神','婴变','问鼎','阴虚','阳实','渡劫'],
+    steps:Array.from({length:9},(_,i)=>NUM9(i+1)+'层') },
+  { key:'jianlai', name:'剑来·练气士', desc:'15 境（下五/中五/上五）',
+    realms:['铜皮','草根','柳筋','骨气','铸炉','洞府','观海','龙门','金丹','元婴','玉璞','仙人','飞升','十四境','十五境'],
+    steps:['初','中','后'] },
+  { key:'wufu', name:'剑来·纯粹武夫', desc:'11 境（炼体/气/神/止境/武神）',
+    // 武夫 11 境：1-3 炼体、4-6 炼气、7-9 炼神、10 止境、11 武神；止境内含气盛/归真/神到三层
+    realms:['泥胚','木胎','水银','英魂','雄魄','武胆','金身','远游','山巅','止境','武神'],
+    steps:['初','中','后'] },
+  { key:'fanren', name:'凡人修仙', desc:'9 大境界 × 4 期',
+    realms:['炼气','筑基','结丹','元婴','化神','炼虚','合体','大乘','渡劫'],
+    steps:['初期','中期','后期','大圆满'] },
+  { key:'zhetian', name:'遮天', desc:'9 大境界 × 9 重',
+    realms:['轮海','道宫','四极','化龙','仙台','圣人','大圣','准帝','大帝'],
+    steps:Array.from({length:9},(_,i)=>NUM9(i+1)+'重') },
+  { key:'wanmei', name:'完美世界', desc:'10 大境界 × 9 重',
+    realms:['搬血','洞天','化灵','铭纹','列阵','尊者','教主','王侯','皇者','准仙帝'],
+    steps:Array.from({length:9},(_,i)=>NUM9(i+1)+'重') },
+  { key:'tunshi', name:'吞噬星空', desc:'10 大境界 × 9 阶',
+    realms:['学徒','行星级','恒星级','宇宙级','域主','界主','不朽','宇宙尊者','宇宙之主','宇宙最强者'],
+    steps:Array.from({length:9},(_,i)=>NUM9(i+1)+'阶') },
+  { key:'wudong', name:'武动乾坤', desc:'10 大境界 × 9 重',
+    realms:['淬体','地元','凝元','吞噬','造化','轮回','生死','转轮','大乘','祖境'],
+    steps:Array.from({length:9},(_,i)=>NUM9(i+1)+'重') },
+  { key:'xiuxian', name:'通用修仙', desc:'10 大境界 × 9 层',
+    realms:['炼气','筑基','结丹','元婴','化神','炼虚','合体','大乘','渡劫','飞升'],
+    steps:Array.from({length:9},(_,i)=>NUM9(i+1)+'层') }
+];
+let levelSystemKey = 'doupo';
+function currentSystem() {
+  return LEVEL_SYSTEMS.find(s => s.key === levelSystemKey) || LEVEL_SYSTEMS[0];
+}
+function systemRealms() {
+  return currentSystem().realms.map((name, i) => ({ name, color: REALM_COLORS[i % REALM_COLORS.length] }));
+}
+function maxStageOf(sys) { return sys.realms.length * sys.steps.length; }
+function MAX_STAGE() { return maxStageOf(currentSystem()); }
+// 满级经验 = 3 年在线秒数（3×365 天）；2.5 次幂让后期升一阶要几个月
+const MAX_EXP = 3 * 365 * 24 * 3600;   // 94,608,000
+// 当前体系下第 n 阶所需累计经验（按该体系总阶数归一化）
+function expForStage(n, sys) {
+  sys = sys || currentSystem();
+  const total = maxStageOf(sys);
+  if (n <= 1) return 0;
+  if (n >= total) return MAX_EXP;
+  return Math.floor(MAX_EXP * Math.pow((n - 1) / (total - 1), 2.5));
+}
+function stageForExp(exp, sys) {
+  sys = sys || currentSystem();
+  const total = maxStageOf(sys);
+  let st = 1;
+  for (let i = 1; i <= total; i++) {
+    if (exp >= expForStage(i, sys)) st = i; else break;
+  }
+  return st;
+}
+// 进度百分比（0~1）——跨体系切换的通用货币
+function progressOf(exp) { return Math.max(0, Math.min(1, Math.pow((exp || 0) / MAX_EXP, 1 / 2.5))); }
+function stageForProgress(p, sys) {
+  sys = sys || currentSystem();
+  const total = maxStageOf(sys);
+  return Math.max(1, Math.min(total, 1 + Math.floor(p * total)));
+}
+function stageInfo(stage, sys) {
+  sys = sys || currentSystem();
+  const total = maxStageOf(sys);
+  const st = Math.max(1, Math.min(total, stage || 1));
+  const stepCount = sys.steps.length;
+  const ri = Math.floor((st - 1) / stepCount);
+  const stepIdx = (st - 1) % stepCount;
+  const realm = sys.realms[ri];
+  const stepLabel = sys.steps[stepIdx];
+  return {
+    stage: st, realmIndex: ri, star: stepIdx + 1,
+    realm: realm, color: REALM_COLORS[ri % REALM_COLORS.length],
+    starLabel: stepLabel,
+    name: realm + ' · ' + stepLabel,
+    isBreakthrough: stepIdx === 0 && ri > 0     // 跨大境界 = 突破
+  };
+}
+function growthLabel() { return stageInfo(petGrowth.level).name; }
+function growthTick() {
+  const now = Date.now();
+  const dt = Math.min(now - (petGrowth.lastTick || now), 60000); // 单次最多记 60 秒，防休眠跳变
+  petGrowth.lastTick = now;
+  if (dt <= 0 || dt > 60000) return;
+  petGrowth.onlineMs = (petGrowth.onlineMs || 0) + dt;
+  // 装扮评分加成：每 100 评分 +10% 经验（最高 +50%）
+  const bonus = 1 + Math.min(0.5, Math.floor(outfitScore().total / 100) * 0.1);
+  petGrowth.exp = (petGrowth.exp || 0) + dt / 1000 * bonus;   // 在线 1 秒 = 1 经验 × 装扮加成
+  const newStage = stageForExp(petGrowth.exp);
+  if (newStage > petGrowth.level) {
+    const info = stageInfo(newStage);
+    petGrowth.level = newStage;
+    if (ballWindow && !ballWindow.isDestroyed()) {
+      ballWindow.webContents.send('ball-breakthrough', {
+        realm: info.realm, star: info.starLabel, name: info.name, big: info.isBreakthrough, color: info.color
+      });
+      ballWindow.webContents.send('ball-fx', 'happy');
+    }
+    saveSettings();
+  }
+}
+function findModelFile(name) {
+  // 扫描目录内任意 model json（文件名不限：xxx.model3.json / model.json / xxx.model.json）
+  const d = path.join(RES, 'assets', 'live2d', name);
+  try {
+    const files = fs.readdirSync(d);
+    const f3 = files.find(f => f.endsWith('.model3.json'));
+    if (f3) return { name, file: f3, c3: true };
+    const f2 = files.find(f => f.endsWith('.model.json') || f === 'model.json');
+    if (f2) return { name, file: f2, c3: false };
+  } catch (e) {}
+  return null;
+}
+function setLive2dSize(size) {
+  live2dSize = size; saveSettings();
+  if (petMode === 'live2d' && ballWindow && !ballWindow.isDestroyed()) { ballWindow.destroy(); ballWindow = null; }
+  if (petMode === 'live2d') showBall();
+  refreshTray();
+}
+function setLive2dModel(name) {
+  noteSwitch();
+  live2dModel = name; saveSettings();
+  if (ballWindow && !ballWindow.isDestroyed()) { ballWindow.destroy(); ballWindow = null; }
+  if (petMode === 'live2d') showBall();
+  refreshTray();
+}
+const LIVE2D_SIZES = {
+  small:  { w: 180, h: 255 },
+  medium: { w: 240, h: 340 },
+  large:  { w: 320, h: 453 },
+  xlarge: { w: 400, h: 566 }
+};
+function ballDims() {
+  if (petMode === 'live2d') return LIVE2D_SIZES[live2dSize] || LIVE2D_SIZES.medium;
+  if (petMode === 'girl') return { w: 170, h: 238 };
+  return { w: 92, h: 92 };
+}
+function petThemes() {
+  try {
+    return fs.readdirSync(PETS_DIR, { withFileTypes: true })
+      .filter(e => e.isDirectory()).map(e => e.name).sort();
+  } catch (e) { return ['麦小雯']; }
+}
+function petImage(state) {
+  const p = path.join(PET_DIR, state + '.png');
+  if (fs.existsSync(p)) return nativeImage.createFromPath(p);
+  return nativeImage.createEmpty();
+}
+
+// ---------------- 主窗口 ----------------
+function createMainWindow() {
+  if (mainWindow && !mainWindow.isDestroyed()) return;
+  mainWindow = new BrowserWindow({
+    width: 1280, height: 800, minWidth: 980, minHeight: 640,
+    frame: false,
+    backgroundColor: '#1e1e1e',
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+  mainWindow.loadFile(path.join(RES, 'index.html'));
+  mainWindow.webContents.once('did-finish-load', () => {
+    mainWindow.webContents.send('ui-theme-changed', uiTheme);
+  });
+  mainWindow.once('ready-to-show', () => { if (!quitting) mainWindow.show(); });
+  // 关闭 = 隐藏到悬浮球（像微信），不真退出
+  mainWindow.on('close', (e) => {
+    if (quitting) return;
+    e.preventDefault();
+    mainWindow.hide();
+    showBall();
+  });
+}
+
+// ---------------- 悬浮球窗口 ----------------
+function ballPage() {
+  if (petMode === 'live2d') return 'live2d.html';
+  if (petMode === 'girl') return 'pet.html';
+  return 'ball.html';
+}
+function createBall() {
+  if (ballWindow && !ballWindow.isDestroyed()) return;
+  const d = ballDims();
+  ballWindow = new BrowserWindow({
+    width: d.w, height: d.h,
+    frame: false, transparent: true, resizable: false,
+    hasShadow: false, skipTaskbar: true, alwaysOnTop: true,
+    show: false,
+      webPreferences: {
+        contextIsolation: true, nodeIntegration: false,
+        // Live2D 模型需要 fetch 本地文件，关掉本地页面的 web 安全限制
+        webSecurity: petMode !== 'live2d',
+        // 关键：桌宠是常驻透明置顶窗口，默认会被 Chromium 后台节流（掉帧/画面滞后）
+        backgroundThrottling: false,
+        preload: path.join(__dirname, 'ball-preload.js')
+      }
+  });
+  ballWindow.loadFile(path.join(RES, ballPage()));
+  if (petMode === 'live2d') {
+    // 默认穿透：只有鼠标落在模型上才可交互，透明区域不挡桌面
+    ballWindow.setIgnoreMouseEvents(true, { forward: true });
+  }
+  if (petMode === 'image') {
+    ballWindow.webContents.once('did-finish-load', () => {
+      const p = path.join(PET_DIR, 'idle.png').replace(/\\/g, '/');
+      ballWindow.webContents.send('set-pet', p);
+    });
+  }
+  ballWindow.on('closed', () => { ballWindow = null; });
+}
+
+// ===== 桌面悬浮抽屉 =====
+function drawerPos() {
+  const a = screen.getPrimaryDisplay().workAreaSize;
+  if (drawerSavedPos && typeof drawerSavedPos.x === 'number') return drawerSavedPos;
+  return { x: Math.max(0, a.width - 320), y: Math.max(0, a.height - 460) };
+}
+let drawerSavedPos = null;
+let drawerStyle = { opacity: 0.86, color: '#dbeafe', collapsed: false };  // 抽屉外观（默认浅蓝渐变）
+function createDrawerWindow() {
+  if (drawerWindow && !drawerWindow.isDestroyed()) return drawerWindow;
+  const p = drawerPos();
+  const cw = drawerStyle.collapsed ? 56 : 300, ch = drawerStyle.collapsed ? 56 : 420;
+  drawerWindow = new BrowserWindow({
+    width: cw, height: ch, x: p.x, y: p.y,
+    frame: false, transparent: true, resizable: true, hasShadow: false,
+    skipTaskbar: true, alwaysOnTop: true, show: false,
+    backgroundColor: '#00000000',
+    webPreferences: { preload: path.join(__dirname, 'drawer-preload.js'), contextIsolation: true, backgroundThrottling: false }
+  });
+  drawerWindow.loadFile(path.join(RES, 'drawer.html'));
+  drawerWindow.on('moved', () => {
+    if (drawerWindow && !drawerWindow.isDestroyed()) drawerSavedPos = drawerWindow.getBounds();
+  });
+  drawerWindow.on('closed', () => { drawerWindow = null; });
+  return drawerWindow;
+}
+function showDrawer() {
+  const win = createDrawerWindow();
+  if (win.isVisible()) win.hide(); else { win.show(); win.setAlwaysOnTop(true); }
+}
+ipcMain.handle('drawer-toggle', () => { showDrawer(); return { ok:true }; });
+ipcMain.on('drawer-move', (event, dx, dy) => {
+  if (!drawerWindow || drawerWindow.isDestroyed()) return;
+  const [x, y] = drawerWindow.getPosition();
+  drawerWindow.setPosition(x + dx, y + dy);
+});
+ipcMain.on('drawer-close', () => { if (drawerWindow && !drawerWindow.isDestroyed()) drawerWindow.hide(); });
+ipcMain.on('drawer-open-main', () => { showMainWindow(); });
+ipcMain.handle('drawer-style', () => drawerStyle);
+ipcMain.handle('drawer-style-set', (event, patch) => {
+  drawerStyle = Object.assign(drawerStyle, patch || {});
+  saveSettings();
+  if (drawerWindow && !drawerWindow.isDestroyed()) {
+    drawerWindow.webContents.send('drawer-style-changed', drawerStyle);
+    if (typeof drawerStyle.collapsed === 'boolean') {
+      const cw = drawerStyle.collapsed ? 56 : 300, ch = drawerStyle.collapsed ? 56 : 420;
+      drawerWindow.setSize(cw, ch);
+    }
+  }
+  return { ok:true, style:drawerStyle };
+});
+// 从桌面拖进来的文件 → 转成桌面项 ID（不会移动原文件）
+// 抽屉存储根目录：默认 C:\Users\<用户>\.GeekHub抽屉，可在桌面整理页配置；文件夹加隐藏属性
+let drawerRoot = '';
+function hideDirWin(dir) {
+  try { if (process.platform === 'win32') require('child_process').execFile('attrib', ['+h', dir], () => {}); } catch (e) {}
+}
+const _storeReady = new Set();
+function drawerStoreRoot() {
+  let base;
+  try { base = drawerRoot || app.getPath('home'); } catch (e) { base = app.getPath('userData'); }
+  const dir = path.join(base, '.GeekHub抽屉');
+  if (!_storeReady.has(dir)) {
+    _storeReady.clear(); _storeReady.add(dir);
+    // 只在目录新建/路径变化时做一次磁盘操作 + 隐藏属性设置（避免每次调用都 spawn attrib 进程）
+    try { if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true }); hideDirWin(dir); } catch (e) {}
+  }
+  return dir;
+}
+// 把 src 目录顶层内容并入 dst（同名文件夹逐文件合并，避免丢数据）
+function moveDirContents(src, dst) {
+  if (!fs.existsSync(src)) return;
+  try { fs.mkdirSync(dst, { recursive: true }); } catch (e) {}
+  for (const name of fs.readdirSync(src)) {
+    const s = path.join(src, name), d = path.join(dst, name);
+    if (fs.existsSync(d)) {
+      try {
+        if (fs.statSync(s).isDirectory() && fs.statSync(d).isDirectory()) {
+          for (const f of fs.readdirSync(s)) {
+            const ext = path.extname(f), nm = f.slice(0, f.length - ext.length);
+            let df = path.join(d, f), i = 1;
+            while (fs.existsSync(df)) df = path.join(d, nm + '_' + i++ + ext);
+            try { fs.renameSync(path.join(s, f), df); } catch (e2) {}
+          }
+          try { fs.rmSync(s, { recursive: true, force: true }); } catch (e2) {}
+        }
+      } catch (e) {}
+      continue;
+    }
+    try { fs.renameSync(s, d); }
+    catch (e) { try { fs.cpSync(s, d, { recursive: true }); fs.rmSync(s, { recursive: true, force: true }); } catch (e2) {} }
+  }
+}
+// 修复 desktopItemMap 里失效的存储路径：按"组名子文件夹 + 文件名"在所有候选存储目录里找回
+function repairDrawerPaths() {
+  const stores = new Set([drawerStoreRoot()]);
+  try { stores.add(path.join(app.getPath('home'), '.GeekHub抽屉')); } catch (e) {}
+  try { stores.add(path.join(app.getPath('desktop'), '.GeekHub抽屉')); } catch (e) {}
+  const idGroup = {};
+  for (const g of Object.keys(desktopGroups)) desktopGroups[g].forEach(id => { idGroup[id] = g; });
+  let fixed = 0;
+  for (const id of Object.keys(desktopItemMap)) {
+    const it = desktopItemMap[id];
+    if (!it || !it.moved) continue;
+    if (typeof it.path === 'string' && it.path && fs.existsSync(it.path)) continue;
+    const base = path.basename(it.origPath || it.path || '');
+    if (!base) continue;
+    let found = null;
+    for (const st of stores) {
+      if (!fs.existsSync(st)) continue;
+      const g = idGroup[id];
+      const dirs = g ? [path.join(st, safeGroupName(g)), st] : [st];
+      for (const dir of dirs) {
+        const direct = path.join(dir, base);
+        if (fs.existsSync(direct)) { found = direct; break; }
+      }
+      if (found) break;
+    }
+    if (found) { it.path = found; fixed++; }
+  }
+  if (fixed) { saveSettings(); console.log('[GeekHub] 已修复', fixed, '条抽屉文件路径'); }
+  return fixed;
+}
+// 旧数据归位：桌面旧目录 + 默认用户目录 里的文件，全部并入当前存储目录，然后修复记录路径
+function migrateDrawerStore() {
+  const cur = drawerStoreRoot();
+  const sources = [];
+  try { sources.push(path.join(app.getPath('desktop'), '.GeekHub抽屉')); } catch (e) {}
+  try { sources.push(path.join(app.getPath('home'), '.GeekHub抽屉')); } catch (e) {}
+  for (const s of sources) {
+    if (path.normalize(s).toLowerCase() === path.normalize(cur).toLowerCase()) continue;
+    if (!fs.existsSync(s)) continue;
+    moveDirContents(s, cur);
+    try { if (!fs.readdirSync(s).length) fs.rmSync(s, { recursive: true, force: true }); } catch (e) {}
+  }
+  repairDrawerPaths();
+}
+function safeGroupName(n) { return String(n || '未分组').replace(/[\\/:*?"<>|]/g, '_'); }
+// 真移动：文件从桌面移到隐藏文件夹，记录原始位置
+function movePathsToGroup(group, paths) {
+  if (!desktopGroups[group]) return { ok:false, error:'抽屉不存在' };
+  const storeDir = path.join(drawerStoreRoot(), safeGroupName(group));
+  try { fs.mkdirSync(storeDir, { recursive: true }); } catch (e) { return { ok:false, error:'创建存储目录失败：' + e.message }; }
+  const added = [], failed = [];
+  (paths || []).forEach(raw => {
+    try {
+      const p = path.normalize(String(raw || '').replace(/\/+/g, '\\'));   // 规范化斜杠
+      if (!fs.existsSync(p)) { failed.push(path.basename(p) + '（文件不存在）'); return; }
+      const id = itemId(p);
+      if (desktopGroups[group].includes(id)) return;   // 已在该组
+      // 目标路径：存到隐藏文件夹，重名时加序号
+      const base = path.basename(p);
+      let dst = path.join(storeDir, base), i = 1;
+      while (fs.existsSync(dst)) { const ext = path.extname(base), nm = base.slice(0, base.length - ext.length); dst = path.join(storeDir, nm + '_' + i + ext); i++; }
+      fs.renameSync(p, dst);   // 真移动
+      desktopItemMap[id] = { path: dst, origPath: p, name: base.replace(/\.[^.]+$/, ''), type: fs.statSync(dst).isDirectory() ? 'folder' : 'file', moved: true };
+      desktopGroups[group].push(id);
+      added.push(path.basename(p));
+    } catch (e) { failed.push(path.basename(p) + '（' + e.message.slice(0,20) + '）'); }
+  });
+  saveSettings();
+  return { ok:true, added:added.length, names:added, failed };
+}
+ipcMain.handle('drawer-add-paths', (event, args) => movePathsToGroup((args||{}).group, (args||{}).paths || []));
+// 一键还原全部抽屉图标到桌面原位
+ipcMain.handle('drawer-restore-all', () => {
+  let restored = 0, failed = [];
+  Object.keys(desktopGroups).forEach(g => {
+    desktopGroups[g].forEach(id => {
+      const info = desktopItemMap[id];
+      if (!info || !info.moved) return;
+      try {
+        if (fs.existsSync(info.path) && !fs.existsSync(info.origPath)) {
+          fs.mkdirSync(path.dirname(info.origPath), { recursive:true });
+          fs.renameSync(info.path, info.origPath); restored++;
+        }
+        delete desktopItemMap[id];
+      } catch (e) { failed.push(info.name + '：' + e.message.slice(0,20)); }
+    });
+    desktopGroups[g] = [];
+  });
+  saveSettings();
+  return { ok:true, restored, failed };
+});
+ipcMain.handle('drawer-store-path', () => drawerStoreRoot());
+// 抽屉存放目录配置：查询 / 选择目录 / 保存
+ipcMain.handle('drawer-root-get', () => ({
+  configured: drawerRoot !== '',
+  store: drawerStoreRoot(),
+  defaultBase: app.getPath('home')
+}));
+ipcMain.handle('drawer-root-pick', async () => {
+  try {
+    const r = await dialog.showOpenDialog({ title: '选择抽屉存放目录', properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled || !r.filePaths.length) return { ok: false };
+    return { ok: true, dir: r.filePaths[0] };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle('drawer-root-set', (event, dir) => {
+  dir = String(dir || '').trim();
+  let base;
+  if (!dir) { try { base = app.getPath('home'); } catch (e) { return { ok:false, error:'获取默认目录失败' }; } }
+  else {
+    try { if (!fs.statSync(dir).isDirectory()) return { ok:false, error:'请选择一个文件夹' }; }
+    catch (e) { return { ok:false, error:'目录不存在' }; }
+    base = dir;
+  }
+  if (drawerRoot === base) return { ok:true, store: drawerStoreRoot() };
+  const oldStore = drawerStoreRoot();   // 改之前文件所在位置
+  drawerRoot = base;
+  saveSettings();
+  const newStore = drawerStoreRoot();
+  if (path.normalize(oldStore).toLowerCase() !== path.normalize(newStore).toLowerCase()) {
+    moveDirContents(oldStore, newStore);   // 已收进抽屉的文件一起搬到新目录
+  }
+  repairDrawerPaths();                     // 重新校正记录里的路径
+  return { ok:true, store:newStore };
+});
+
+function showBall(atBottomRight = false) {
+  createBall();
+  if (atBottomRight) {
+    const area = screen.getPrimaryDisplay().workAreaSize;
+    ballWindow.setPosition(Math.max(0, area.width - 120), Math.max(0, area.height - 120));
+  }
+  ballWindow.show();
+  ballWindow.setAlwaysOnTop(true);
+  startBallLoop();
+}
+function hideBall() { if (ballWindow && !ballWindow.isDestroyed()) ballWindow.hide(); }
+function showMainWindow() {
+  // 桌宠持续显示在主界面旁边（用户希望打开主界面时桌宠仍在桌面）
+  createMainWindow();
+  mainWindow.show();
+  mainWindow.focus();
+  if (petMode && ballWindow && !ballWindow.isDestroyed() && !ballWindow.isVisible()) showBall();
+}
+
+// ---------------- 桌宠物理 / 跟随引擎 ----------------
+const TICK = 16;                       // ms，约 60fps
+const DRAG_TICK = 8;                  // ms，拖动时提高到 125Hz，避免一卡一卡
+const GRAVITY = 2200;                  // px/s²，抛掷下落
+const REST = 0.55;                     // 反弹能量保留
+const FOLLOW_LERPS = { slow: 0.07, normal: 0.14, fast: 0.3 };   // 跟随缓动系数（档位）
+let followSpeed = 'normal';
+let eyeSpeed = 'normal';             // 眼动跟随速度 slow | normal | fast
+function dims() { return ballDims(); } // 当前桌宠窗口尺寸
+const phys = {
+  mode: 'idle',          // idle | throw | follow
+  vx: 0, vy: 0,
+  lastT: 0, lastX: 0, lastY: 0,
+  follow: false,         // 跟随鼠标开关（用户设置）
+  dragging: false,
+  grabDX: 46, grabDY: 46,          // 抓取点在球内的偏移
+  dragHist: [],                    // 拖拽速度采样
+  lastSent: 0, lastMotion: '',     // 节流动画状态
+  lastCursorSent: 0                // 眼球跟随节流
+};
+
+// 合并所有显示器的工作区：允许桌宠在双屏/多屏之间自由拖动
+function allWorkArea() {
+  try {
+    const displays = screen.getAllDisplays();
+    let x = Infinity, y = Infinity, r = -Infinity, b = -Infinity;
+    for (const d of displays) {
+      const w = d.workArea;
+      x = Math.min(x, w.x); y = Math.min(y, w.y);
+      r = Math.max(r, w.x + w.width); b = Math.max(b, w.y + w.height);
+    }
+    if (r > x && b > y) return { x, y, width: r - x, height: b - y };
+  } catch (e) {}
+  return screen.getPrimaryDisplay().workArea;
+}
+function clampToWorkArea(x, y) {
+  const wa = allWorkArea();
+  const d = dims();
+  return [
+    Math.max(wa.x, Math.min(x, wa.x + wa.width - d.w)),
+    Math.max(wa.y, Math.min(y, wa.y + wa.height - d.h))
+  ];
+}
+
+function ballTick() {
+  if (!ballWindow || ballWindow.isDestroyed() || !ballWindow.isVisible()) { phys.lastT = Date.now(); return; }
+  const now = Date.now();
+  const dt = Math.min(0.05, (now - phys.lastT) / 1000) || 0.03;
+  phys.lastT = now;
+  const [x, y] = ballWindow.getPosition();
+  let nx = x, ny = y;
+  const cursor = screen.getCursorScreenPoint();
+
+  if (phys.dragging) {
+    // 主进程驱动拖拽：窗口贴住光标（即使鼠标移出小窗口也能继续）
+    const grabX = cursor.x - phys.grabDX, grabY = cursor.y - phys.grabDY;
+    const [cx2, cy2] = clampToWorkArea(grabX, grabY);
+    // 速度采样（150ms 窗口）
+    const nowMs = now;
+    phys.dragHist.push({ t: nowMs, x: cx2, y: cy2 });
+    while (phys.dragHist.length && nowMs - phys.dragHist[0].t > 150) phys.dragHist.shift();
+    if (cx2 !== x || cy2 !== y) ballWindow.setPosition(cx2, cy2);
+    phys.lastX = x; phys.lastY = y;
+    return;
+  }
+  if (phys.mode === 'throw') {
+    // 抛掷：重力 + 边界反弹
+    const d = dims();
+    phys.vy += GRAVITY * dt;
+    nx = x + phys.vx * dt;
+    ny = y + phys.vy * dt;
+    const wa = allWorkArea();
+    let bounced = false;
+    if (nx < wa.x) { nx = wa.x; phys.vx = -phys.vx * REST; bounced = true; }
+    if (nx > wa.x + wa.width - d.w) { nx = wa.x + wa.width - d.w; phys.vx = -phys.vx * REST; bounced = true; }
+    if (ny < wa.y) { ny = wa.y; phys.vy = -phys.vy * REST; bounced = true; }
+    if (ny > wa.y + wa.height - d.h) {
+      ny = wa.y + wa.height - d.h;
+      phys.vy = -phys.vy * REST; phys.vx *= 0.82; bounced = true;
+      if (Math.abs(phys.vy) < 60) {
+        phys.vy = 0;
+        if (Math.abs(phys.vx) < 25) {
+          phys.vx = 0;
+          phys.mode = phys.follow ? 'follow' : 'idle';
+          if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('ball-fx', 'squash');
+        }
+      }
+    }
+    if (bounced && Math.abs(phys.vy) + Math.abs(phys.vx) > 120) {
+      if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('ball-fx', 'squash');
+    }
+  } else if (phys.mode === 'follow' && phys.follow) {
+    // 跟随：缓动追到光标上方
+    const d = dims();
+    const tx = cursor.x - d.w / 2;
+    const ty = cursor.y - d.h - 10;
+    const lerp = FOLLOW_LERPS[followSpeed] || 0.14;
+    nx = x + (tx - x) * lerp;
+    ny = y + (ty - y) * lerp;
+    [nx, ny] = clampToWorkArea(nx, ny);
+  }
+
+  const moved = (nx !== x || ny !== y);
+  if (moved) ballWindow.setPosition(Math.round(nx), Math.round(ny));
+
+  // 眼球跟随：每个 tick 都发送（30ms ≈ 33fps，保证丝滑）
+  if (ballWindow && !ballWindow.isDestroyed()) {
+    const d = dims();
+    ballWindow.webContents.send('ball-cursor', {
+      dx: cursor.x - (nx + d.w / 2),
+      dy: cursor.y - (ny + d.h / 2)
+    });
+  }
+  // 节流发送运动状态给渲染层（走路动画 / 方向翻转）
+  if (now - phys.lastSent > 110) {
+    const speed = Math.hypot(nx - x, ny - y) / Math.max(dt, 0.001);
+    const dir = (nx < x) ? 'left' : (nx > x) ? 'right' : '';
+    const motion = (phys.mode === 'throw') ? 'fly'
+      : speed > 260 ? 'run' + (dir ? ':' + dir : '')
+      : speed > 40 ? 'walk' + (dir ? ':' + dir : '')
+      : 'idle';
+    if (motion !== phys.lastMotion && ballWindow && !ballWindow.isDestroyed()) {
+      ballWindow.webContents.send('ball-motion', motion);
+      phys.lastMotion = motion;
+    }
+    phys.lastSent = now;
+  }
+}
+function startBallLoop() {
+  if (startBallLoop._t) return;
+  phys.lastT = Date.now();
+  // 自调度循环：拖动时用更高频率（DRAG_TICK），平时 TICK
+  const loop = () => {
+    try { ballTick(); } catch (e) {}
+    startBallLoop._t = setTimeout(loop, phys.dragging ? DRAG_TICK : TICK);
+  };
+  startBallLoop._t = setTimeout(loop, TICK);
+  // 养成计时：每 5 秒累计在线时长
+  if (!startBallLoop._growth) {
+    petGrowth.lastTick = Date.now();
+    startBallLoop._growth = setInterval(growthTick, 5000);
+  }
+}
+function throwBall(vx, vy) {
+  phys.vx = Math.max(-2200, Math.min(2200, vx));
+  phys.vy = Math.max(-2200, Math.min(2200, vy));
+  phys.mode = 'throw';
+}
+function toggleFollow() {
+  phys.follow = !phys.follow; saveSettings_follow(phys.follow);
+  if (phys.follow) phys.mode = 'follow';
+  else if (phys.mode === 'follow') phys.mode = 'idle';
+  refreshTray();
+  return phys.follow;
+}
+function saveSettings_follow(v) {
+  try {
+    const s = JSON.parse(fs.readFileSync(SETTINGS, 'utf-8'));
+    s.followMouse = v; fs.writeFileSync(SETTINGS, JSON.stringify(s));
+  } catch (e) {}
+}
+
+// ---------------- 主题切换 ----------------
+function setPetMode(mode) {
+  if (petMode === mode) return;
+  petMode = mode; saveSettings();
+  // 重建桌宠窗口
+  if (ballWindow && !ballWindow.isDestroyed()) { ballWindow.destroy(); ballWindow = null; }
+  showBall(true);
+  refreshTray();
+}
+function setPetTheme(name) {
+  petTheme = name; saveSettings();
+  refreshTray();
+  if (ballWindow && !ballWindow.isDestroyed()) {
+    ballWindow.webContents.send('pet-theme-changed', name);
+  }
+}
+function setUiTheme(name) {
+  uiTheme = name; saveSettings();
+  refreshTray();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('ui-theme-changed', name);
+  }
+}
+
+// ---------------- 托盘 ----------------
+function buildTrayMenu() {
+  return Menu.buildFromTemplate([
+    { label: '显示主窗口', click: showMainWindow },
+    { label: '隐藏到悬浮球', click: () => { if (mainWindow) mainWindow.hide(); showBall(); } },
+    {
+      label: '跟随鼠标', type: 'checkbox', checked: phys.follow,
+      click: (item) => {
+        phys.follow = item.checked;
+        saveSettings_follow(phys.follow);
+        phys.mode = phys.follow ? 'follow' : 'idle';
+        if (ballWindow && !ballWindow.isDestroyed()) {
+          ballWindow.webContents.send('ball-fx', phys.follow ? 'happy' : 'idle');
+        }
+      }
+    },
+    {
+      label: '眼动速度',
+      submenu: [
+        { label: '慢（温柔凝视）' + (eyeSpeed === 'slow' ? '  ✓' : ''), click: () => { eyeSpeed = 'slow'; saveSettings(); if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('eye-speed-changed', 'slow'); } },
+        { label: '中' + (eyeSpeed === 'normal' ? '  ✓' : ''), click: () => { eyeSpeed = 'normal'; saveSettings(); if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('eye-speed-changed', 'normal'); } },
+        { label: '快（瞬间看过去）' + (eyeSpeed === 'fast' ? '  ✓' : ''), click: () => { eyeSpeed = 'fast'; saveSettings(); if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('eye-speed-changed', 'fast'); } }
+      ]
+    },
+    ...(phys.follow ? [{
+      label: '跟随速度',
+      submenu: [
+        { label: '慢（慵懒地飘）' + (followSpeed === 'slow' ? '  ✓' : ''), click: () => { followSpeed = 'slow'; saveSettings(); } },
+        { label: '中' + (followSpeed === 'normal' ? '  ✓' : ''), click: () => { followSpeed = 'normal'; saveSettings(); } },
+        { label: '快（紧贴鼠标）' + (followSpeed === 'fast' ? '  ✓' : ''), click: () => { followSpeed = 'fast'; saveSettings(); } }
+      ]
+    }] : []),
+    { type: 'separator' },
+    {
+      label: '桌宠模式',
+      submenu: [
+        { label: '固定模式' + (petRunMode === 'fixed' ? '  ✓' : ''), click: () => { petRunMode = 'fixed'; saveSettings(); restartSwitchTimer(); refreshTray(); } },
+        { label: '定时切换' + (petRunMode === 'timer' ? '  ✓' : ''), click: () => { petRunMode = 'timer'; saveSettings(); restartSwitchTimer(); refreshTray(); } },
+        { type: 'separator' },
+        { label: '切换来源：' + (switchGroup ? switchGroup : '♥ 喜欢的'), click: () => openGroupManager() },
+        { label: '管理切换分组…', click: () => openGroupManager() },
+        { type: 'separator' },
+        { label: 'Live2D 少女' + (petMode === 'live2d' ? '  ✓' : ''), click: () => setPetMode('live2d') },
+        { label: '简笔画少女' + (petMode === 'girl' ? '  ✓' : ''), click: () => setPetMode('girl') },
+        { label: '头像图片' + (petMode === 'image' ? '  ✓' : ''), click: () => setPetMode('image') },
+        { label: 'AI 桌宠（敬请期待）', enabled: false }
+      ]
+    },
+    ...(petMode === 'image' ? [{
+      label: '切换桌宠',
+      submenu: petThemes().map(t => ({
+        label: t + (t === petTheme ? '  ✓' : ''),
+        click: () => setPetTheme(t)
+      }))
+    }] : []),
+    ...(petMode === 'live2d' ? [{
+      label: '互动',
+      submenu: [
+        { label: '🪙 金币：' + coins + '　（打工/商店见主界面）', enabled: false },
+        { label: '💼 去打工', submenu: JOBS.map(j => ({
+            label: j.icon + ' ' + j.name + '（' + j.desc + '）',
+            click: () => { const r = startWork(j.key); }
+          })) },
+        { type: 'separator' },
+        { label: '摸摸头', click: () => petInteract('pet') },
+        { label: '聊聊天', click: () => petInteract('talk') },
+        { type: 'separator' },
+        { label: '🍬 喂食', submenu: FOODS.map(f => ({
+            label: f.icon + ' ' + f.name + '（好感 +' + f.affection + '）',
+            click: () => petInteract('feed', f.key)
+          })) },
+        { type: 'separator' },
+        { label: '换装扮', submenu: OUTFITS.map(o => ({
+            label: o.icon + ' ' + o.name + (petState().outfit === o.key ? '  ✓' : ''),
+            click: () => petInteract('outfit', o.key)
+          })) },
+        { label: '👗 换衣服（角色外观）', submenu: availableOutfits(live2dModel).map(o => ({
+            label: o.display + (o.current ? '  ✓' : ''),
+            click: () => switchOutfit(o.name)
+          })) }
+      ]
+    }, {
+      label: '运行模式',
+      submenu: [
+        { label: '固定模式' + (petRunMode === 'fixed' ? '  ✓' : ''), click: () => { petRunMode = 'fixed'; saveSettings(); restartSwitchTimer(); refreshTray(); } },
+        { label: '定时切换' + (petRunMode === 'timer' ? '  ✓' : ''), click: () => { petRunMode = 'timer'; saveSettings(); restartSwitchTimer(); refreshTray(); } },
+        { type: 'separator' },
+        ...[15, 30, 60, 120, 300].map(sec => ({
+          label: `每 ${sec < 60 ? sec + ' 秒' : sec / 60 + ' 分钟'}` + (switchInterval === sec ? '  ✓' : ''),
+          click: () => { switchInterval = sec; saveSettings(); restartSwitchTimer(); refreshTray(); }
+        })),
+        { type: 'separator' },
+        { label: '切换来源：' + (switchGroup ? switchGroup : '♥ 喜欢的'), click: () => openGroupManager() },
+        { label: '管理切换分组…', click: () => openGroupManager() }
+      ]
+    }, {
+      label: '选择桌宠…', click: openPicker
+    }, {
+      label: 'Live2D 角色',
+      submenu: live2dModels().map(m => ({
+        label: m + (m === live2dModel ? '  ✓' : ''),
+        click: () => setLive2dModel(m)
+      }))
+    }, {
+      label: '桌宠大小',
+      submenu: [
+        { label: '小' + (live2dSize === 'small' ? '  ✓' : ''), click: () => setLive2dSize('small') },
+        { label: '中' + (live2dSize === 'medium' ? '  ✓' : ''), click: () => setLive2dSize('medium') },
+        { label: '大' + (live2dSize === 'large' ? '  ✓' : ''), click: () => setLive2dSize('large') },
+        { label: '特大' + (live2dSize === 'xlarge' ? '  ✓' : ''), click: () => setLive2dSize('xlarge') }
+      ]
+    }] : []),
+    {
+      label: '界面主题',
+      submenu: [
+        { label: '深色' + (uiTheme === 'dark' ? '  ✓' : ''), click: () => setUiTheme('dark') },
+        { label: '浅色' + (uiTheme === 'light' ? '  ✓' : ''), click: () => setUiTheme('light') }
+      ]
+    },
+    { type: 'separator' },
+    { label: '退出', click: () => { quitting = true; app.quit(); } }
+  ]);
+}
+function refreshTray() { if (tray) tray.setContextMenu(buildTrayMenu()); }
+function createTray() {
+  const iconPath = path.join(PETS_DIR, petTheme, '00.png');
+  const icon = nativeImage.createFromPath(fs.existsSync(iconPath) ? iconPath : path.join(PET_DIR, 'idle.png'));
+  tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
+  tray.setToolTip('GeekHub · 工具聚合平台\n左键显示主窗口  右键菜单');
+  tray.setContextMenu(buildTrayMenu());
+  tray.on('click', showMainWindow);
+  tray.on('double-click', showMainWindow);
+}
+
+// ---------------- 生命周期 ----------------
+// 单实例：重复启动时把已有窗口调出来，而不是"没反应"
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => showMainWindow());
+  if (process.env.GEEKHUB_PICKER === '1') { app.whenReady().then(() => setTimeout(openPicker, 3000)); }
+  app.whenReady().then(() => {
+    loadSettings();
+    migrateDrawerStore();    // 旧版桌面 .GeekHub抽屉 迁到新存储目录
+    createTray();
+    registerGlobalShortcut();
+    startSysMonitor();
+    startWorkLoop();
+    startClipboardWatch();
+    createMainWindow();
+    showBall(true);          // 桌宠出现在右下角
+    // 不再默认开启桌面抽屉（按用户要求关闭）
+    if (mainWindow) mainWindow.show();  // 主窗口直接弹出，让用户看到程序启动了
+  });
+}
+app.on('will-quit', () => { try { globalShortcut.unregisterAll(); } catch (e) {} });
+app.on('activate', () => { if (!quitting) showMainWindow(); });
+app.on('window-all-closed', (e) => { if (!quitting) e.preventDefault(); });
+app.on('before-quit', () => { quitting = true; });
+
+// ---------------- IPC ----------------
+// 定时切换启动
+restartSwitchTimer();
+
+ipcMain.handle('scan', () => scanTools(getToolsDir()));
+let _toolCache = null;
+function launchTool(tool) {
+  if (!tool || !tool.exe) return { ok: false, error: '该工具没有可执行的 exe' };
+  if (running.has(tool.id) && running.get(tool.id).exitCode === null) {
+    return { ok: false, error: '该工具已在运行' };
+  }
+  try {
+    const child = spawn(tool.exe, [], { cwd: tool.dir, detached: true, stdio: 'ignore', windowsHide: false });
+    child.on('error', (e) => {
+      running.delete(tool.id);
+      if (e && (e.code === 'EACCES' || e.code === 'EPERM')) {
+        shell.openPath(tool.exe).then((msg) => { if (msg) console.error('[launch] 提权启动失败:', msg); });
+      } else { console.error('[launch] 启动失败:', e && e.message); }
+    });
+    child.on('exit', () => running.delete(tool.id));
+    running.set(tool.id, child);
+    return { ok: true, pid: child.pid };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+ipcMain.handle('search-tools', (event, q) => {
+  if (!_toolCache) _toolCache = scanTools(getToolsDir());
+  const all = _toolCache.categories.flatMap(c => c.tools);
+  if (!q || !q.trim()) return all.slice(0, 40);
+  const kw = q.trim().toLowerCase();
+  return all.filter(t => [t.name, t.description, t.category, ...(t.tags || [])]
+    .join(' ').toLowerCase().includes(kw)).slice(0, 40);
+});
+ipcMain.handle('launch-by-id', (event, id) => {
+  if (!_toolCache) _toolCache = scanTools(getToolsDir());
+  const tool = _toolCache.categories.flatMap(c => c.tools).find(t => t.id === id);
+  if (!tool) return { ok: false, error: '找不到工具' };
+  return launchTool(tool);
+});
+ipcMain.on('hide-search', () => { if (searchWindow && !searchWindow.isDestroyed()) searchWindow.hide(); });
+ipcMain.handle('launch', (event, tool) => launchTool(tool));
+ipcMain.handle('open-folder', (event, dir) => { shell.openPath(dir); return { ok: true }; });
+
+ipcMain.on('window-min', () => {
+  if (mainWindow) mainWindow.minimize();
+  if (ballWindow && !ballWindow.isDestroyed() && !ballWindow.isVisible()) showBall();
+});
+ipcMain.on('window-max', () => {
+  if (!mainWindow) return;
+  mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize();
+});
+ipcMain.on('window-hide-to-ball', () => { if (mainWindow) mainWindow.hide(); showBall(); });
+ipcMain.on('window-close', () => { if (mainWindow) mainWindow.hide(); showBall(); });
+
+// 悬浮球：拖动 / 打开 / 状态 / 右键
+ipcMain.on('ball-drag', (event, dx, dy) => {
+  if (!ballWindow || ballWindow.isDestroyed()) return;
+  const [x, y] = ballWindow.getPosition();
+  ballWindow.setPosition(x + dx, y + dy);
+});
+ipcMain.on('ball-click', showMainWindow);
+ipcMain.on('ball-state', (event, state) => {
+  if (!ballWindow || ballWindow.isDestroyed()) return;
+  ballWindow.webContents.send('set-pet', path.join(PET_DIR, state + '.png').replace(/\\/g, '/'));
+});
+ipcMain.on('ball-menu', () => {
+  const m = Menu.buildFromTemplate([
+    { label: '🗂 显示/隐藏桌面抽屉', click: () => showDrawer() },
+    { label: (isFavorite(live2dModel) ? '♥ 取消喜欢' : '♡ 加入喜欢'), click: () => { toggleFavorite(live2dModel); } },
+    { label: '♥ 喜欢的', submenu: favorites.length
+        ? favorites.filter(n => !!findModelFile(n)).map(m => ({
+            label: modelDisplayName(m) + (m === live2dModel ? '  ✓' : ''),
+            click: () => setLive2dModel(m)
+          }))
+        : [{ label: '（还没有收藏，点上面「加入喜欢」）', enabled: false }] },
+    { type: 'separator' },
+    { label: '🎭 表情演示（依次播放全部表情）', click: () => {
+        if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('ball-expression-demo');
+      } },
+    { label: '打开 GeekHub', click: showMainWindow },
+    { label: '隐藏悬浮球', click: hideBall },
+    {
+      label: '跟随鼠标', type: 'checkbox', checked: phys.follow,
+      click: (item) => {
+        phys.follow = item.checked;
+        saveSettings_follow(phys.follow);
+        phys.mode = phys.follow ? 'follow' : 'idle';
+        if (ballWindow && !ballWindow.isDestroyed()) {
+          ballWindow.webContents.send('ball-fx', phys.follow ? 'happy' : 'idle');
+        }
+      }
+    },
+    {
+      label: '眼动速度',
+      submenu: [
+        { label: '慢（温柔凝视）' + (eyeSpeed === 'slow' ? '  ✓' : ''), click: () => { eyeSpeed = 'slow'; saveSettings(); if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('eye-speed-changed', 'slow'); } },
+        { label: '中' + (eyeSpeed === 'normal' ? '  ✓' : ''), click: () => { eyeSpeed = 'normal'; saveSettings(); if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('eye-speed-changed', 'normal'); } },
+        { label: '快（瞬间看过去）' + (eyeSpeed === 'fast' ? '  ✓' : ''), click: () => { eyeSpeed = 'fast'; saveSettings(); if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('eye-speed-changed', 'fast'); } }
+      ]
+    },
+    ...(phys.follow ? [{
+      label: '跟随速度',
+      submenu: [
+        { label: '慢（慵懒地飘）' + (followSpeed === 'slow' ? '  ✓' : ''), click: () => { followSpeed = 'slow'; saveSettings(); } },
+        { label: '中' + (followSpeed === 'normal' ? '  ✓' : ''), click: () => { followSpeed = 'normal'; saveSettings(); } },
+        { label: '快（紧贴鼠标）' + (followSpeed === 'fast' ? '  ✓' : ''), click: () => { followSpeed = 'fast'; saveSettings(); } }
+      ]
+    }] : []),
+    { label: '扔出去！', click: () => throwBall((Math.random() > 0.5 ? 1 : -1) * (500 + Math.random() * 600), -(600 + Math.random() * 500)) },
+    { type: 'separator' },
+    {
+      label: '桌宠模式',
+      submenu: [
+        { label: 'Live2D 少女' + (petMode === 'live2d' ? '  ✓' : ''), click: () => setPetMode('live2d') },
+        { label: '简笔画少女' + (petMode === 'girl' ? '  ✓' : ''), click: () => setPetMode('girl') },
+        { label: '头像图片' + (petMode === 'image' ? '  ✓' : ''), click: () => setPetMode('image') },
+        { label: 'AI 桌宠（敬请期待）', enabled: false }
+      ]
+    },
+    ...(petMode === 'image' ? [{
+      label: '切换桌宠',
+      submenu: petThemes().map(t => ({
+        label: t + (t === petTheme ? '  ✓' : ''),
+        click: () => setPetTheme(t)
+      }))
+    }] : []),
+    ...(petMode === 'live2d' ? [{
+      label: '选择桌宠…', click: openPicker
+    }, {
+      label: 'Live2D 角色',
+      submenu: live2dModels().map(m => ({
+        label: m + (m === live2dModel ? '  ✓' : ''),
+        click: () => setLive2dModel(m)
+      }))
+    }, {
+      label: '桌宠大小',
+      submenu: [
+        { label: '小' + (live2dSize === 'small' ? '  ✓' : ''), click: () => setLive2dSize('small') },
+        { label: '中' + (live2dSize === 'medium' ? '  ✓' : ''), click: () => setLive2dSize('medium') },
+        { label: '大' + (live2dSize === 'large' ? '  ✓' : ''), click: () => setLive2dSize('large') },
+        { label: '特大' + (live2dSize === 'xlarge' ? '  ✓' : ''), click: () => setLive2dSize('xlarge') }
+      ]
+    }] : []),
+    { type: 'separator' },
+    { label: '退出', click: () => { quitting = true; app.quit(); } }
+  ]);
+  m.popup({ window: ballWindow });
+});
+
+// 拖拽：渲染层只报按下（带球内偏移），主进程用全局光标驱动窗口
+ipcMain.on('ball-drag-start', (event, gx, gy) => {
+  phys.dragging = true;
+  phys.grabDX = Number(gx) || dims().w / 2;
+  phys.grabDY = Number(gy) || dims().h / 2;
+  phys.dragHist = [];
+});
+// 释放：主进程用采样速度判定是否抛出
+ipcMain.on('ball-release', () => {
+  const hist = phys.dragHist;
+  let vx = 0, vy = 0, dist = 0;
+  if (hist.length >= 2) {
+    const a = hist[0], b = hist[hist.length - 1];
+    const dt = Math.max(0.016, (b.t - a.t) / 1000);
+    vx = (b.x - a.x) / dt; vy = (b.y - a.y) / dt;
+    dist = Math.hypot(b.x - a.x, b.y - a.y);
+  }
+  phys.dragging = false; phys.dragHist = [];
+  if (dist > 8 && (Math.abs(vx) > 320 || Math.abs(vy) > 320)) {
+    throwBall(vx, vy);        // 快甩 → 抛出
+  } else if (phys.follow) {
+    phys.mode = 'follow';
+  } else {
+    phys.mode = 'idle';
+  }
+});
+
+// 桌宠主题：返回该主题下所有图片，idle 优先 00.png
+ipcMain.handle('get-pet-theme', () => petTheme);
+// ===== 收藏 / 分组 / 养成 / 模式 IPC =====
+ipcMain.handle('live2d-models', () => live2dModels().map(n => ({ name: n, display: modelDisplayName(n) })));
+ipcMain.handle('model-display-name', (event, n) => modelDisplayName(n));
+ipcMain.on('group-close', () => { if (autoSwitchWindow) autoSwitchWindow.close(); });
+// 通用染色换装：给当前模型自动生成多套配色衣服
+ipcMain.handle('dye-variants', async (event, args) => {
+  const model = (args && args.model) || live2dModel;
+  const schemes = args && args.schemes ? args.schemes : null;
+  const script = path.join(__dirname, '..', 'dye_model.py');
+  // 打包版脚本位置：resources/app/dye_model.py，源码版：GeekHub/dye_model.py
+  const candidates = [script, path.join(__dirname, 'dye_model.py')];
+  let pyScript = candidates.find(p => fs.existsSync(p));
+  if (!pyScript) return { ok:false, error:'找不到染色脚本' };
+  const arg = schemes ? JSON.stringify(schemes) : '';
+  return new Promise(resolve => {
+    const { execFile } = require('child_process');
+    execFile('python', arg ? [pyScript, model, arg] : [pyScript, model], { cwd: path.dirname(pyScript), maxBuffer: 10*1024*1024 }, (err, stdout, stderr) => {
+      if (err) return resolve({ ok:false, error: stderr.slice(0,200) || err.message });
+      try {
+        const jsonStart = stdout.indexOf('{');
+        const r = JSON.parse(stdout.slice(jsonStart));
+        if (r.ok) {
+          // 加入服装家族
+          const fam = OUTFIT_FAMILIES[model] || [model];
+          r.variants.forEach(v => { if (!fam.includes(v.alias)) fam.push(v.alias); });
+          OUTFIT_FAMILIES[model] = fam;
+          MODEL_NAMES[r.variants[0]?.alias] = r.variants[0]?.name;
+          r.variants.forEach(v => { MODEL_NAMES[v.alias] = v.name; });
+          saveSettings();
+        }
+        resolve(r);
+      } catch (e) { resolve({ ok:false, error:'解析结果失败' }); }
+    });
+  });
+});
+// 自定义单套染色（用户指定色相）
+ipcMain.handle('dye-custom', async (event, args) => {
+  const { model, hue, sat, val, name } = args || {};
+  return new Promise(resolve => {
+    const { execFile } = require('child_process');
+    const script = path.join(__dirname, '..', 'dye_model.py');
+    const cands=[script,path.join(__dirname,'dye_model.py')];
+    const pyScript=cands.find(p=>fs.existsSync(p));
+    if(!pyScript) return resolve({ok:false,error:'找不到染色脚本'});
+    const schemes=[{suffix:'custom'+Date.now().toString().slice(-4),name:name||'自定义',hue:hue||0.5,sat:sat||0.6,val:val||0.7}];
+    execFile('python',[pyScript,model||live2dModel,JSON.stringify(schemes)],{cwd:path.dirname(pyScript),maxBuffer:10*1024*1024},(err,stdout,stderr)=>{
+      if(err)return resolve({ok:false,error:stderr.slice(0,200)});
+      try{const r=JSON.parse(stdout.slice(stdout.indexOf('{')));
+        if(r.ok){const m=model||live2dModel;const fam=OUTFIT_FAMILIES[m]||[m];
+          r.variants.forEach(v=>{if(!fam.includes(v.alias))fam.push(v.alias);MODEL_NAMES[v.alias]=v.name});
+          OUTFIT_FAMILIES[m]=fam;}
+        resolve(r);
+      }catch(e){resolve({ok:false,error:'解析失败'})}
+    });
+  });
+});
+ipcMain.handle('outfit-list', () => availableOutfits(live2dModel));
+ipcMain.handle('outfit-switch', (event, name) => switchOutfit(name));
+ipcMain.handle('outfit-score', () => outfitScore());
+ipcMain.handle('outfit-equip', (event, key) => equipItem(key));
+ipcMain.handle('outfit-unequip', (event, slot) => unequipSlot(slot));
+ipcMain.handle('equip-slots', () => EQUIP_SLOTS);
+ipcMain.handle('bag-layout', () => bagLayout());
+ipcMain.handle('bag-move', (event, from, to) => moveBagSlot(from, to));
+// 统一台词入口：渲染层点桌宠/互动时请求，用主进程 112 条情境库
+ipcMain.handle('get-line', (event, scene) => {
+  const st = petState();
+  if (scene === 'drag') return smartLine('drag', st);
+  if (scene === 'hover') return hoverLine(st);
+  return smartLine(scene, st);
+});
+ipcMain.handle('economy', () => ({ coins, inventory, work: { ...workState, remaining: workState.active ? Math.max(0, Math.ceil((workState.endsAt - Date.now())/1000)) : 0 } }));
+ipcMain.handle('shop-items', () => Object.keys(ITEMS).map(k => ({ key:k, ...ITEMS[k] })));
+ipcMain.handle('shop-buy', (event, key, n) => buyItem(key, n));
+ipcMain.handle('bag-use', (event, key) => useItem(key));
+ipcMain.handle('work-jobs', () => JOBS);
+ipcMain.handle('work-start', (event, key) => startWork(key));
+ipcMain.handle('work-status', () => ({ ...workState, remaining: workState.active ? Math.max(0, Math.ceil((workState.endsAt - Date.now())/1000)) : 0 }));
+ipcMain.handle('daily-state', () => {
+  const key = todayReward(), it = ITEMS[key];
+  return {
+    checked: dailyData.lastCheckin === todayStr(), streak: dailyData.streak || 0, tasks: taskList(),
+    todayGift: { key, name:it.name, icon:it.icon },
+    nextCoinIn: dailyData.streak ? (5 - dailyData.streak % 5) : 5
+  };
+});
+ipcMain.handle('daily-checkin', () => checkin());
+ipcMain.handle('daily-claim', (event, key) => claimTask(key));
+ipcMain.handle('market-sources', () => MODEL_SOURCES.map(s => ({ key: s.key, name: s.name })));
+ipcMain.handle('market-list', async (event, src) => {
+  if (_marketCache.key === src && Date.now() - _marketCache.ts < 3600000) return _marketCache.items;
+  const r = await marketList(src);
+  if (Array.isArray(r)) { _marketCache = { key: src, items: r, ts: Date.now() }; }
+  return r;
+});
+// 本地已有模型（带来源分类、收藏/当前状态）
+ipcMain.handle('local-models', () => {
+  const all = live2dModels();
+  const thumbDir = path.join(RES, 'assets', 'live2d', '.thumbs');
+  return all.map(n => {
+    let source = '官方/其他';
+    if (n.startsWith('azur_')) source = '碧蓝航线';
+    else if (n.startsWith('noah_')) source = '诺亚幻想';
+    else if (n.startsWith('food_')) source = '食物语';
+    else if (['Mao','Haru','Hiyori','hiyori','Rice','Wanko','Mark'].includes(n)) source = 'Live2D 官方';
+    return {
+      name: n, display: modelDisplayName(n), source,
+      current: n === live2dModel, favorite: favorites.includes(n),
+      thumb: fs.existsSync(path.join(thumbDir, n + '.png')) ? path.join(thumbDir, n + '.png') : null,
+      sizeMB: (() => { try {
+        let total = 0; const d = path.join(RES, 'assets', 'live2d', n);
+        const walk = dd => fs.readdirSync(dd, { withFileTypes:true }).forEach(e => {
+          const p = path.join(dd, e.name);
+          if (e.isDirectory()) walk(p); else if (fs.existsSync(p)) total += fs.statSync(p).size;
+        });
+        walk(d); return Math.round(total / 1048576);
+      } catch(e) { return 0; } })()
+    };
+  });
+});
+ipcMain.handle('market-owned', () => live2dModels());
+ipcMain.handle('market-set-current', (event, name) => { setLive2dModel(name); return { ok:true }; });
+ipcMain.handle('market-download', async (event, args) => {
+  try { return await downloadModel(args.source, args.name, args.alias); }
+  catch (e) { return { error: e.message }; }
+});
+ipcMain.handle('clip-list', () => clipboardHistory);
+ipcMain.handle('clip-copy', (event, text) => { clipboard.writeText(text); return { ok: true }; });
+ipcMain.handle('clip-clear', () => { clipboardHistory = []; saveSettings(); return { ok: true }; });
+// ===== 桌面整理 =====
+function desktopPaths() {
+  const dirs = [];
+  try { dirs.push(app.getPath('desktop')); } catch (e) {}
+  try { dirs.push(path.join(process.env.PUBLIC || 'C://Users//Public', 'Desktop')); } catch (e) {}
+  return dirs.filter(d => d && fs.existsSync(d));
+}
+function itemId(p) { return 'd:' + p.toLowerCase(); }
+let _iconCache = {};
+function scanDesktop() {
+  const out = [];
+  desktopPaths().forEach(dir => {
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch (e) { return; }
+    names.forEach(name => {
+      if (name.startsWith('.') || name === 'desktop.ini') return;
+      const full = path.join(dir, name);
+      let st;
+      try { st = fs.statSync(full); } catch (e) { return; }
+      const ext = path.extname(name).toLowerCase();
+      let target = full, type = st.isDirectory() ? 'folder' : 'file';
+      // 快捷方式解析目标
+      if (ext === '.lnk') {
+        try { const sh = shell.readShortcutLink(full); target = sh.target || full; }
+        catch (e) {}
+        type = 'shortcut';
+      }
+      out.push({
+        id: itemId(full), name: st.isDirectory() ? name : name.replace(/\.[^.]+$/, ''),
+        fullName: name, path: full, target, type, ext,
+        size: st.isDirectory() ? 0 : st.size
+      });
+    });
+  });
+  // 追加已被移入隐藏抽屉的项（用记录的原始 id，保证与分组里的一致）
+  Object.keys(desktopItemMap).forEach(id => {
+    const info = desktopItemMap[id];
+    if (!info || !info.moved || !fs.existsSync(info.path)) return;
+    let full = info.path, st;
+    try { st = fs.statSync(full); } catch (e) { return; }
+    const ext = path.extname(full).toLowerCase();
+    let target = full, type = st.isDirectory() ? 'folder' : 'file';
+    if (ext === '.lnk') { try { const sh = shell.readShortcutLink(full); target = sh.target || full; } catch (e) {} type = 'shortcut'; }
+    out.push({ id, name: info.name, fullName: path.basename(full), path: full, target, type, ext, size: st.isDirectory()?0:st.size, inDrawer:true });
+  });
+  return out;
+}
+ipcMain.handle('desktop-items', () => scanDesktop());
+ipcMain.handle('desktop-icon', async (event, itemPath) => {
+  const key = itemPath.toLowerCase();
+  if (_iconCache[key]) return _iconCache[key];
+  try {
+    const nat = await app.getFileIcon(itemPath, { size: 'normal' });
+    const data = nat.toDataURL();
+    _iconCache[key] = data;
+    return data;
+  } catch (e) { return null; }
+});
+// 还原单个抽屉项到桌面原位
+function restoreItem(id) {
+  let info = desktopItemMap[id];
+  if (!info || !info.moved) return { ok:true, skipped:true };
+  try {
+    if (!fs.existsSync(info.origPath)) {
+      let src = info.path;
+      if (!src || !fs.existsSync(src)) {
+        repairDrawerPaths();                     // 存储路径失效时先按组名+文件名找回
+        info = desktopItemMap[id] || info;
+        src = info.path;
+      }
+      if (!src || !fs.existsSync(src)) return { ok:false, error:'存储目录里找不到文件：' + (info.name || '') + '（文件仍在抽屉存储中，未丢失）' };
+      fs.mkdirSync(path.dirname(info.origPath), { recursive:true });
+      fs.renameSync(src, info.origPath);
+    }
+    delete desktopItemMap[id];
+    return { ok:true };
+  } catch (e) { return { ok:false, error:e.message }; }
+}
+ipcMain.handle('desktop-groups', () => desktopGroups);
+ipcMain.handle('desktop-item-map', () => desktopItemMap);
+ipcMain.handle('desktop-group-create', (event, name) => {
+  const n = (name || '').trim();
+  if (!n) return { ok:false, error:'组名不能为空' };
+  if (desktopGroups[n]) return { ok:false, error:'文件组已存在' };
+  desktopGroups[n] = []; saveSettings();
+  return { ok:true, groups:desktopGroups };
+});
+ipcMain.handle('desktop-group-rename', (event, args) => {
+  const { oldName, newName } = args || {};
+  const nn = (newName || '').trim();
+  if (!nn) return { ok:false, error:'组名不能为空' };
+  if (!desktopGroups[oldName]) return { ok:false, error:'原组不存在' };
+  if (nn !== oldName && desktopGroups[nn]) return { ok:false, error:'组名已存在' };
+  if (nn !== oldName) { desktopGroups[nn] = desktopGroups[oldName]; delete desktopGroups[oldName]; saveSettings(); }
+  return { ok:true, groups:desktopGroups };
+});
+ipcMain.handle('desktop-group-delete', (event, name) => {
+  (desktopGroups[name] || []).forEach(id => restoreItem(id));
+  // 清理空的存储目录
+  try { const d = path.join(drawerStoreRoot(), safeGroupName(name)); if (fs.existsSync(d) && !fs.readdirSync(d).length) fs.rmdirSync(d); } catch (e) {}
+  delete desktopGroups[name]; saveSettings(); return { ok:true };
+});
+ipcMain.handle('desktop-group-add', (event, args) => {
+  const { group, ids } = args || {};
+  if (!desktopGroups[group]) return { ok:false, error:'组不存在' };
+  // id 形如 d:<路径>，真移动文件到隐藏存储目录
+  return movePathsToGroup(group, (ids || []).map(id => String(id).replace(/^d:/, '')));
+});
+ipcMain.handle('desktop-group-remove', (event, args) => {
+  const { group, ids } = args || {};
+  if (!desktopGroups[group]) return { ok:false, error:'组不存在' };
+  const failed = [];
+  (ids || []).forEach(id => { const r = restoreItem(id); if (!r.ok) failed.push(r.error); });
+  desktopGroups[group] = desktopGroups[group].filter(id => !(ids || []).includes(id));
+  saveSettings(); return { ok:true, failed };
+});
+// 从抽屉窗口把项目拖到外面 → 移出并还原到桌面原位置
+ipcMain.handle('drawer-restore-one', (event, id) => {
+  const r = restoreItem(id);
+  if (!r.ok) return r;
+  for (const g of Object.keys(desktopGroups)) desktopGroups[g] = desktopGroups[g].filter(x => x !== id);
+  saveSettings();
+  return { ok:true };
+});
+// 原生文件拖拽：把真实文件交给系统拖动（可拖到桌面/文件夹/程序里）
+// Windows 上 startDrag 是阻塞的，返回时拖放已结束 —— 借此做"移动"对账：
+// 桌面上出现了新副本 → 删掉存储里的原件（等于移动，不留两份）
+ipcMain.on('drawer-start-drag', (event, p, iconDataUrl, id) => {
+  try {
+    if (!p || !fs.existsSync(p)) return;
+    let icon = nativeImage.createEmpty();
+    if (iconDataUrl) { try { icon = nativeImage.createFromDataURL(iconDataUrl); } catch (e) {} }
+    event.sender.startDrag({ file: p, icon });
+    // —— 拖放结束 —— //
+    const r = finalizeDragOut(id);
+    try { event.sender.send('drawer-drag-ended', r); } catch (e) {}
+  } catch (e) {}
+});
+// 从抽屉移除某一项（清理记录）
+function removeDrawerEntry(id) {
+  for (const g of Object.keys(desktopGroups)) desktopGroups[g] = desktopGroups[g].filter(x => x !== id);
+  delete desktopItemMap[id];
+  saveSettings();
+}
+// 在目录里找"刚出现的同名副本"：按原名开头 + 最近修改时间匹配
+// 兼容中文系统重名规则（xxx - 副本.txt / xxx (2).txt / xxx - 副本 (2).txt）
+function findRecentCopy(dir, base, winMs) {
+  try {
+    const ext = path.extname(base);
+    const nm = (base.slice(0, base.length - ext.length) || base).toLowerCase();
+    let best = null, bestT = 0;
+    for (const f of fs.readdirSync(dir)) {
+      const fl = f.toLowerCase();
+      if (!fl.startsWith(nm)) continue;
+      const p = path.join(dir, f);
+      let st;
+      try { st = fs.statSync(p); } catch (e) { continue; }
+      const age = Date.now() - st.mtimeMs;
+      if (age < winMs && st.mtimeMs > bestT) { best = p; bestT = st.mtimeMs; }
+    }
+    return best;
+  } catch (e) {}
+  return null;
+}
+// 拖放结束后可能的落点：原桌面目录、系统桌面（含 OneDrive 重定向）、公共桌面
+function dropTargetDirs(origDir) {
+  const dirs = [];
+  const push = (d) => { try { if (d && !dirs.includes(d)) dirs.push(d); } catch (e) {} };
+  push(origDir);
+  try { push(app.getPath('desktop')); } catch (e) {}
+  try { push(path.join(path.dirname(os.homedir()), 'Public', 'Desktop')); } catch (e) {}
+  return dirs;
+}
+// 拖放结束后的"移动"结算
+function finalizeDragOut(id) {
+  const info = desktopItemMap[id];
+  if (!info) return { ok:true, moved:false };
+  // 情况1：文件被系统直接搬走了（按住 Shift 拖放 = 移动）
+  if (!fs.existsSync(info.path)) { removeDrawerEntry(id); return { ok:true, moved:true, mode:'moved' }; }
+  // 情况2：桌面上出现了副本 → 删掉存储里的原件，等于"移动"
+  const base = path.basename(info.origPath || info.path);
+  const dirs = dropTargetDirs(path.dirname(info.origPath || info.path));
+  for (const d of dirs) {
+    const copy = findRecentCopy(d, base, 180000);
+    if (!copy) continue;
+    // 体积校验，避免误删（目录不做校验）
+    try {
+      const a = fs.statSync(info.path), b = fs.statSync(copy);
+      if (a.isFile() && b.isFile() && a.size !== b.size) continue;
+    } catch (e) { continue; }
+    try { fs.rmSync(info.path, { recursive: true, force: true }); } catch (e) {}
+    removeDrawerEntry(id);
+    return { ok:true, moved:true, mode:'moved', copy };
+  }
+  // 情况3：没找到副本（可能拖到了程序窗口或被取消），抽屉里仍保留原件（不动文件，避免误删）
+  return { ok:true, moved:false, mode:'copied' };
+}
+// 拖出后的状态检查：存储原件是否还在 / 桌面原位置是否出现了刚拖出的副本
+ipcMain.handle('drawer-dragout-check', (event, id) => {
+  const info = desktopItemMap[id];
+  if (!info) return { ok:true, storeExists:false, origExists:false, origRecent:false };
+  let storeExists = false, origExists = false, origRecent = false;
+  try { storeExists = fs.existsSync(info.path); } catch (e) {}
+  try {
+    if (fs.existsSync(info.origPath)) {
+      origExists = true;
+      origRecent = (Date.now() - fs.statSync(info.origPath).mtimeMs) < 120000;
+    }
+  } catch (e) {}
+  return { ok:true, storeExists, origExists, origRecent };
+});
+// 拖出完成：从抽屉移除该项（存储副本删除，记录清理）
+ipcMain.handle('drawer-dragout-finish', (event, id) => {
+  const info = desktopItemMap[id];
+  if (!info) return { ok:true };
+  try { if (fs.existsSync(info.path)) fs.rmSync(info.path, { recursive: true, force: true }); } catch (e) {}
+  for (const g of Object.keys(desktopGroups)) desktopGroups[g] = desktopGroups[g].filter(x => x !== id);
+  delete desktopItemMap[id];
+  saveSettings();
+  return { ok:true };
+});
+ipcMain.handle('desktop-open', async (event, target) => {
+  try {
+    const r = await shell.openPath(target);
+    return r ? { ok:false, error:r } : { ok:true };
+  } catch (e) { return { ok:false, error:e.message }; }
+});
+// 隐藏/显示桌面原生图标（通过注册表，需刷新桌面生效）
+ipcMain.handle('desktop-icons-visible', () => {
+  try {
+    const { execFileSync } = require('child_process');
+    const out = execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced', '/v', 'HideIcons'], { encoding:'utf8' });
+    return !/0x1/.test(out);
+  } catch (e) { return true; }
+});
+ipcMain.handle('desktop-icons-set', (event, visible) => {
+  try {
+    const { execFileSync } = require('child_process');
+    execFileSync('reg', ['add', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced', '/v', 'HideIcons', '/t', 'REG_DWORD', '/d', visible ? '0' : '1', '/f']);
+    return { ok:true, note:'可能需要重启资源管理器或注销后生效' };
+  } catch (e) { return { ok:false, error:e.message }; }
+});
+
+function openNoteWindow() {
+  if (noteWindow && !noteWindow.isDestroyed()) { noteWindow.show(); noteWindow.focus(); return; }
+  noteWindow = new BrowserWindow({
+    width: 300, height: 360, frame: false, alwaysOnTop: true, resizable: true,
+    transparent: false, backgroundColor: '#fff9c4',
+    webPreferences: { preload: path.join(__dirname, 'note-preload.js'), contextIsolation: true }
+  });
+  noteWindow.loadFile(path.join(RES, 'note.html'));
+  noteWindow.on('closed', () => { noteWindow = null; });
+}
+
+ipcMain.handle('note-open', () => { openNoteWindow(); return { ok: true }; });
+ipcMain.handle('note-load', () => noteText);
+ipcMain.on('note-close', () => { if (noteWindow && !noteWindow.isDestroyed()) noteWindow.hide(); });
+ipcMain.on('note-drag', (event, dx, dy) => {
+  if (!noteWindow || noteWindow.isDestroyed()) return;
+  const [x, y] = noteWindow.getPosition();
+  noteWindow.setPosition(x + dx, y + dy);
+});
+ipcMain.handle('note-save', (event, text) => { noteText = text; saveSettings(); return { ok: true }; });
+ipcMain.handle('sys-snapshot', () => ({ snap: sysSnapshot(), history: _sysHistory }));
+ipcMain.on('open-monitor', () => { if (monitorWindow && !monitorWindow.isDestroyed()) { monitorWindow.show(); monitorWindow.focus(); } });
+ipcMain.handle('pet-state', () => { const st = petState(); return { ...st, title: affectionTitle(st.affection), moodLabel: moodLabel(st.mood), energyLabel: st.energy >= 70 ? '精力充沛' : st.energy >= 40 ? '有点累' : '筋疲力尽' }; });
+ipcMain.handle('pet-interact', (event, kind, arg) => petInteract(kind, arg));
+ipcMain.handle('pet-foods', () => FOODS);
+ipcMain.handle('pet-outfits', () => OUTFITS);
+ipcMain.handle('fav-list', () => favoritesList());
+ipcMain.handle('fav-toggle', (event, name) => { const on = toggleFavorite(name); return { on, list: favoritesList() }; });
+ipcMain.handle('fav-is', (event, name) => isFavorite(name));
+ipcMain.handle('group-models', (event, g) => (switchGroups[g] || []).slice());
+ipcMain.handle('switch-sources', () => switchSources());
+ipcMain.handle('switch-set-source', (event, g) => {
+  switchGroup = g || ''; saveSettings(); refreshTray(); return switchSources();
+});
+ipcMain.handle('switch-group-save', (event, args) => {
+  const { name, models } = args || {};
+  if (!name || typeof name !== 'string') return { ok: false, error: '分组名不能为空' };
+  switchGroups[name] = (models || []).filter(n => !!findModelFile(n));
+  saveSettings(); refreshTray(); return { ok: true, groups: Object.keys(switchGroups) };
+});
+ipcMain.handle('switch-group-rename', (event, args) => {
+  const { oldName, newName } = args || {};
+  if (!oldName || !newName || !newName.trim()) return { ok:false, error:'名称不能为空' };
+  const nn = newName.trim();
+  if (!switchGroups[oldName]) return { ok:false, error:'原分组不存在' };
+  if (nn !== oldName && switchGroups[nn]) return { ok:false, error:'分组名已存在' };
+  if (nn === oldName) return { ok:true };
+  switchGroups[nn] = switchGroups[oldName];
+  delete switchGroups[oldName];
+  if (switchGroup === oldName) switchGroup = nn;
+  saveSettings(); refreshTray(); return { ok:true };
+});
+ipcMain.handle('switch-group-delete', (event, name) => {
+  delete switchGroups[name];
+  if (switchGroup === name) switchGroup = '';
+  saveSettings(); refreshTray(); return { ok: true };
+});
+ipcMain.handle('run-mode', () => ({ mode: petRunMode, interval: switchInterval, group: switchGroup }));
+ipcMain.handle('run-mode-set', (event, args) => {
+  const { mode, interval } = args || {};
+  if (mode === 'fixed' || mode === 'timer') petRunMode = mode;
+  if (Number(interval) >= 5) switchInterval = Number(interval);
+  saveSettings(); restartSwitchTimer(); refreshTray();
+  return { mode: petRunMode, interval: switchInterval };
+});
+ipcMain.handle('current-model', () => ({ name: live2dModel, display: modelDisplayName(live2dModel) }));
+ipcMain.handle('open-picker', () => { openPicker(); return { ok: true }; });
+ipcMain.handle('growth', () => {
+  const sys = currentSystem();
+  const total = MAX_STAGE();
+  const stage = Math.min(total, Math.max(1, petGrowth.level));
+  const info = stageInfo(stage, sys);
+  const curBase = expForStage(stage, sys) || 0;
+  const next = stage < total ? expForStage(stage + 1, sys) : null;
+  const nextInfo = stage < total ? stageInfo(stage + 1, sys) : null;
+  return {
+    stage: stage, level: stage,
+    realm: info.realm, realmIndex: info.realmIndex, star: info.star,
+    starLabel: info.starLabel, name: info.name, color: info.color,
+    exp: Math.floor(petGrowth.exp), onlineMs: petGrowth.onlineMs,
+    nextExp: next, nextName: nextInfo ? nextInfo.name : null,
+    progress: next ? Math.min(1, (petGrowth.exp - curBase) / (next - curBase)) : 1,
+    realms: sys.realms, realmColors: sys.realms.map((_, i) => REALM_COLORS[i % REALM_COLORS.length]),
+    maxStage: total, system: sys.key, systemName: sys.name, desc: sys.desc,
+    stepLabels: sys.steps,
+    systems: LEVEL_SYSTEMS.map(s => ({ key: s.key, name: s.name, desc: s.desc })),
+    maxExp: MAX_EXP
+  };
+});
+// 切换等级体系：按进度百分比换算阶数（各体系阶数不同，进度保持一致）
+ipcMain.handle('set-level-system', (e, key) => {
+  const target = LEVEL_SYSTEMS.find(s => s.key === key);
+  if (!target) return { ok: false, error: '未知体系' };
+  levelSystemKey = key;
+  // 用经验反推新体系下的阶数，保证与 growthTick 的 stageForExp(exp) 完全一致
+  petGrowth.level = stageForExp(petGrowth.exp, target);
+  saveSettings();
+  if (ballWindow && !ballWindow.isDestroyed()) {
+    ballWindow.webContents.send('level-system-changed', { key, name: target.name });
+  }
+  return { ok: true, system: key, name: target.name, info: stageInfo(petGrowth.level, target), progress: progressOf(petGrowth.exp) };
+});
+ipcMain.handle('open-group-manager', () => { openGroupManager(); return { ok: true }; });
+
+ipcMain.handle('get-eye-speed', () => eyeSpeed);
+// 桌宠渲染帧率：0 = 跟随屏幕刷新率（上限 120）
+let petFps = 0;
+function maxRefreshRate() {
+  try {
+    const ds = screen.getAllDisplays();
+    let m = 0;
+    for (const d of ds) { const r = d.refreshRate || 60; if (r > m) m = r; }
+    return m || 60;
+  } catch (e) { return 60; }
+}
+function effectivePetFps() {
+  if (petFps > 0) return petFps;
+  const r = maxRefreshRate();
+  return Math.min(120, Math.max(30, Math.round(r)));
+}
+ipcMain.handle('get-pet-fps', () => ({ mode: petFps, effective: effectivePetFps(), screen: maxRefreshRate() }));
+ipcMain.handle('set-pet-fps', (event, v) => {
+  petFps = Math.max(0, Math.min(240, Number(v) || 0));
+  saveSettings();
+  if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('pet-fps-changed', effectivePetFps());
+  return { ok: true, effective: effectivePetFps() };
+});
+ipcMain.on('ui-theme-set', (event, t) => { if (t === 'dark' || t === 'light') setUiTheme(t); });
+ipcMain.on('set-eye-speed', (event, v) => {
+  eyeSpeed = v; saveSettings();
+  refreshTray();
+  if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('eye-speed-changed', v);
+});
+ipcMain.on('ball-hit', (event, hit) => {
+  if (!ballWindow || ballWindow.isDestroyed()) return;
+  try {
+    if (hit) ballWindow.setIgnoreMouseEvents(false);
+    else ballWindow.setIgnoreMouseEvents(true, { forward: true });
+  } catch (e) {}
+});
+ipcMain.handle('picker-list', () => {
+  const dir = path.join(RES, 'assets', 'live2d', '.thumbs');
+  // 读取模型分类配置（干净立绘 / 场景丰富 / 小动物Q版）
+  let categories = null;
+  try { categories = JSON.parse(fs.readFileSync(path.join(RES, 'assets', 'model-categories.json'), 'utf-8')); } catch (e) {}
+  return {
+    models: live2dModels().map(n => ({
+      name: n, display: modelDisplayName(n),
+      thumb: fs.existsSync(path.join(dir, n + '.png')),
+      current: n === live2dModel,
+      category: (categories && categories.models && categories.models[n]) || 'clean'
+    })),
+    categoryInfo: categories ? categories.categories : null,
+    size: live2dSize
+  };
+});
+ipcMain.on('picker-pick', (event, name) => {
+  setLive2dModel(name);
+  if (pickerWindow && !pickerWindow.isDestroyed()) pickerWindow.close();
+});
+ipcMain.on('picker-close', () => { if (pickerWindow) pickerWindow.close(); });
+let thumbTarget = null;   // 缩略图生成时临时指定的模型（主进程内存传递，最可靠）
+ipcMain.handle('get-live2d-model', (event, askName) => {
+  const target = thumbTarget || askName || live2dModel;
+  const info = findModelFile(target) || findModelFile('Hiyori');
+  return info || { name: target, file: target + '.model3.json', c3: true };
+});
+ipcMain.handle('load-pet-theme', (event, name) => {
+  const dir = path.join(PETS_DIR, name);
+  let files = [];
+  try {
+    files = fs.readdirSync(dir).filter(f => f.toLowerCase().endsWith('.png')).sort();
+  } catch (e) {}
+  const pool = files.map(f => path.join(dir, f));
+  const idle = path.join(dir, '00.png');
+  return { pool, idle: fs.existsSync(idle) ? idle : (pool[0] || '') };
+});

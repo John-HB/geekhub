@@ -1,0 +1,9 @@
+{
+  "id": "my_tool",
+  "name": "我的工具",
+  "icon": "★",
+  "description": "把这里改成你的工具说明",
+  "entry": "plugin.py",
+  "order": 999,
+  "enabled": true
+}

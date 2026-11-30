@@ -1,0 +1,62 @@
+{
+  "name": "geekhub",
+  "version": "1.0.0",
+  "description": "GeekHub - 可扩展的桌面工具聚合平台",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win --x64",
+    "build:dir": "electron-builder --win --dir"
+  },
+  "build": {
+    "appId": "com.geekhub.shell",
+    "productName": "GeekHub",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "dye_model.py",
+      "dye_mao.py"
+    ],
+    "extraResources": [
+      {
+        "from": "tools",
+        "to": "tools"
+      },
+      {
+        "from": "工具开发规范.md",
+        "to": "工具开发规范.md"
+      }
+    ],
+    "win": {
+      "target": "portable",
+      "icon": "assets/icon.ico"
+    },
+    "portable": {
+      "artifactName": "GeekHub.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "40.10.2",
+    "electron-builder": "^26.0.0"
+  },
+  "dependencies": {
+    "live2d-widget-model-epsilon2_1": "^1.0.5",
+    "live2d-widget-model-haruto": "^1.0.5",
+    "live2d-widget-model-hijiki": "^1.0.5",
+    "live2d-widget-model-mikoto": "^1.0.0",
+    "live2d-widget-model-miku": "^1.0.5",
+    "live2d-widget-model-nico": "^1.0.5",
+    "live2d-widget-model-platelet": "^1.1.0",
+    "live2d-widget-model-plt": "^1.0.1",
+    "live2d-widget-model-tororo": "^1.0.5",
+    "live2d-widget-model-umaru": "^2.0.0",
+    "live2d-widget-model-unitychan": "^1.0.5",
+    "live2d-widget-model-yokimolemu": "^1.1.0",
+    "live2d-widget-model-z16": "^1.0.5",
+    "pixi-live2d-display": "^0.4.0",
+    "pixi.js": "^6.5.10"
+  }
+}

@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><style>
+  html,body{margin:0;padding:0;width:170px;height:232px;background:transparent;overflow:hidden}
+  body{cursor:grab;user-select:none}
+  body.dragging{cursor:grabbing}
+  svg{display:block;width:170px;height:232px;overflow:visible}
+
+  /* ---------- 常驻动画 ---------- */
+  #body-g{transform-box:fill-box;transform-origin:50% 100%;animation:breathe 3.2s ease-in-out infinite}
+  @keyframes breathe{0%,100%{transform:scaleY(1)}50%{transform:scaleY(1.025)}}
+  #ahoge{transform-box:fill-box;transform-origin:20% 90%;animation:ahoge 2.4s ease-in-out infinite}
+  @keyframes ahoge{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(9deg)}}
+  #hair-side-l{transform-box:fill-box;transform-origin:50% 10%;animation:swayL 3.6s ease-in-out infinite}
+  #hair-side-r{transform-box:fill-box;transform-origin:50% 10%;animation:swayR 3.6s ease-in-out infinite}
+  @keyframes swayL{0%,100%{transform:rotate(1.5deg)}50%{transform:rotate(-2.5deg)}}
+  @keyframes swayR{0%,100%{transform:rotate(-1.5deg)}50%{transform:rotate(2.5deg)}}
+  #shadow{animation:shadowPulse 3.2s ease-in-out infinite}
+  @keyframes shadowPulse{0%,100%{opacity:.30}50%{opacity:.22}}
+
+  /* ---------- 状态动画 ---------- */
+  #root{transform-box:fill-box;transform-origin:50% 100%}
+  #root.walk{animation:hop .5s ease-in-out infinite}
+  @keyframes hop{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-7px) rotate(2deg)}}
+  #root.run{animation:hopFast .3s ease-in-out infinite}
+  @keyframes hopFast{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-10px) rotate(4deg)}}
+  #root.fly{animation:spin .55s linear infinite}
+  @keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+  #root.squash{animation:squash .34s ease-out}
+  @keyframes squash{0%{transform:scale(1.18,.82)}45%{transform:scale(.9,1.12)}100%{transform:scale(1,1)}}
+  #root.happy{animation:happyJump .75s ease-in-out}
+  @keyframes happyJump{0%,100%{transform:translateY(0)}30%{transform:translateY(-13px)}60%{transform:translateY(0)}80%{transform:translateY(-6px)}}
+  #root.bored-sit{transform:translateY(16px) scaleY(.94)}
+  #root.sleeping{animation:breathSlow 4s ease-in-out infinite}
+  @keyframes breathSlow{0%,100%{transform:scaleY(1)}50%{transform:scaleY(1.05)}}
+
+  #arm-l,#arm-r{transform-box:fill-box;transform-origin:50% 8%}
+  #root.walk #arm-l{animation:armSwingA .5s ease-in-out infinite}
+  #root.walk #arm-r{animation:armSwingB .5s ease-in-out infinite}
+  #root.run #arm-l{animation:armSwingA .3s ease-in-out infinite}
+  #root.run #arm-r{animation:armSwingB .3s ease-in-out infinite}
+  @keyframes armSwingA{0%,100%{transform:rotate(14deg)}50%{transform:rotate(-14deg)}}
+  @keyframes armSwingB{0%,100%{transform:rotate(-14deg)}50%{transform:rotate(14deg)}}
+  #root.wave #arm-r{animation:waveArm .5s ease-in-out 3}
+  @keyframes waveArm{0%,100%{transform:rotate(150deg)}50%{transform:rotate(115deg)}}
+
+  #leg-l,#leg-r{transform-box:fill-box;transform-origin:50% 0%}
+  #root.walk #leg-l{animation:legA .5s ease-in-out infinite}
+  #root.walk #leg-r{animation:legB .5s ease-in-out infinite}
+  #root.run #leg-l{animation:legA .3s ease-in-out infinite}
+  #root.run #leg-r{animation:legB .3s ease-in-out infinite}
+  @keyframes legA{0%,100%{transform:rotate(13deg)}50%{transform:rotate(-13deg)}}
+  @keyframes legB{0%,100%{transform:rotate(-13deg)}50%{transform:rotate(13deg)}}
+
+  /* 眨眼：JS 切 class */
+  #eye-l,#eye-r{transform-box:fill-box;transform-origin:50% 55%}
+  .blinking #eye-l,.blinking #eye-r{transform:scaleY(.06)}
+  .eyes-half #eye-l,.eyes-half #eye-r{transform:scaleY(.42)}
+  .eyes-wide #eye-l,.eyes-wide #eye-r{transform:scaleY(1.12)}
+
+  /* 头部微跟随（JS 设 transform） */
+  #head-g{transform-box:fill-box;transition:transform .25s ease-out}
+
+  /* ---------- 特效符号 ---------- */
+  .fx-item{position:absolute;pointer-events:none;font-weight:700;animation:fxFloat 1.6s ease-out forwards}
+  @keyframes fxFloat{0%{opacity:0;transform:translateY(6px)}20%{opacity:1}100%{opacity:0;transform:translateY(-22px)}}
+  .fx-stay{position:absolute;pointer-events:none;font-weight:700;animation:fxBob 2.4s ease-in-out infinite}
+  @keyframes fxBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+
+  /* 粒子 */
+  .particle{position:fixed;font-size:14px;pointer-events:none;animation:pop .85s ease-out forwards}
+  @keyframes pop{0%{opacity:1;transform:translate(0,0) scale(.6)}100%{opacity:0;transform:translate(var(--px),var(--py)) scale(1.4)}}
+
+  /* ---------- 台词气泡 ---------- */
+  #bubble{
+    position:absolute;top:4px;right:0;
+    max-width:150px;padding:6px 10px;background:#fff;color:#4a3b33;
+    border:2px solid #e8b4c4;border-radius:10px;font-size:11px;line-height:1.45;
+    font-family:"Microsoft YaHei UI";white-space:normal;
+    opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;
+    box-shadow:0 3px 10px rgba(0,0,0,.25);z-index:10;
+  }
+  #bubble.show{opacity:1;transform:translateY(5px)}
+</style></head>
+<body>
+<div id="wrap" style="position:relative;width:170px;height:232px">
+  <svg id="pet-svg" viewBox="0 0 170 232">
+    <defs>
+      <linearGradient id="irisGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#7db9ee"/><stop offset=".55" stop-color="#3d7cc0"/><stop offset="1" stop-color="#1f4f86"/>
+      </linearGradient>
+      <linearGradient id="hairGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#a07a58"/><stop offset="1" stop-color="#7d5e42"/>
+      </linearGradient>
+      <linearGradient id="dressGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#f48fb1"/><stop offset="1" stop-color="#ec6f9c"/>
+      </linearGradient>
+    </defs>
+
+    <ellipse id="shadow" cx="85" cy="221" rx="32" ry="5.5" fill="#000" opacity=".25"/>
+
+    <g id="root">
+      <!-- 腿 -->
+      <g id="leg-l">
+        <rect x="70.5" y="174" width="9" height="34" rx="4.5" fill="#ffe3d2" stroke="#e0a894" stroke-width="1.4"/>
+        <path d="M69 208 h12 q4 0 4 4 v3 q0 2 -2 2 h-16 q-2 0 -2 -2 v-3 q0 -4 4 -4z" fill="#ef5350" stroke="#c73e3e" stroke-width="1.2"/>
+      </g>
+      <g id="leg-r">
+        <rect x="90.5" y="174" width="9" height="34" rx="4.5" fill="#ffe3d2" stroke="#e0a894" stroke-width="1.4"/>
+        <path d="M89 208 h12 q4 0 4 4 v3 q0 2 -2 2 h-16 q-2 0 -2 -2 v-3 q0 -4 4 -4z" fill="#ef5350" stroke="#c73e3e" stroke-width="1.2"/>
+      </g>
+
+      <g id="body-g">
+        <!-- 手臂（在身体后面画，肩点为轴） -->
+        <g id="arm-l">
+          <rect x="47" y="133" width="9.5" height="27" rx="4.75" fill="#ffe3d2" stroke="#e0a894" stroke-width="1.4" transform="rotate(12 51.75 136)"/>
+        </g>
+        <g id="arm-r">
+          <rect x="113.5" y="133" width="9.5" height="27" rx="4.75" fill="#ffe3d2" stroke="#e0a894" stroke-width="1.4" transform="rotate(-12 118.25 136)"/>
+        </g>
+
+        <!-- 身体（连衣裙） -->
+        <path d="M66 126 h38 q3 0 4 3 l6 22 q6 22 5 28 q-1 4 -5 4 h-58 q-4 0 -5 -4 q-1 -6 5 -28 l6 -22 q1 -3 4 -3z"
+              fill="url(#dressGrad)" stroke="#d15c8b" stroke-width="1.6"/>
+        <!-- 白领 -->
+        <path d="M72 126 h26 l-4 9 q-9 6 -18 0z" fill="#fff" stroke="#e0e0e0" stroke-width="1"/>
+        <!-- 领结 -->
+        <path d="M85 134 l-7 -3.5 q-1 -.5 -1 .8 v5.4 q0 1.3 1 .8 l7 -3.5 l7 3.5 q1 .5 1 -.8 v-5.4 q0 -1.3 -1 -.8z" fill="#ef5350" stroke="#c73e3e" stroke-width="1"/>
+        <circle cx="85" cy="134" r="1.6" fill="#c73e3e"/>
+        <!-- 裙摆波浪装饰 -->
+        <path d="M53 174 q4 3 8 0 q4 3 8 0 q4 3 8 0 q4 3 8 0 q4 3 8 0 q4 3 8 0 q4 3 8 0" fill="none" stroke="#fff" stroke-width="1.6" opacity=".85"/>
+
+        <!-- 头 -->
+        <g id="head-g">
+          <!-- 后发 -->
+          <path d="M85 40 q-46 0 -46 44 q0 18 6 28 q4 -10 6 -16 q1 12 4 20 q5 -6 6 -12 q2 10 6 16 q6 -8 6 -18 q4 8 8 12 q4 -4 4 -12 q5 7 9 10 q3 -6 3 -14 q3 8 7 12 q5 -8 5 -18 q2 8 5 12 q7 -12 7 -28 q0 -44 -46 -44z"
+                fill="url(#hairGrad)" stroke="#6b4f37" stroke-width="1.6"/>
+          <!-- 侧发 -->
+          <path id="hair-side-l" d="M44 92 q-4 22 2 40 q5 -8 6 -16 q2 12 8 18 q2 -10 0 -20 z" fill="url(#hairGrad)" stroke="#6b4f37" stroke-width="1.3"/>
+          <path id="hair-side-r" d="M126 92 q4 22 -2 40 q-5 -8 -6 -16 q-2 12 -8 18 q-2 -10 0 -20 z" fill="url(#hairGrad)" stroke="#6b4f37" stroke-width="1.3"/>
+          <!-- 脸 -->
+          <ellipse cx="85" cy="90" rx="37" ry="34" fill="#ffe3d2" stroke="#e0a894" stroke-width="1.5"/>
+          <!-- 耳朵 -->
+          <path d="M48 90 q-5 -2 -5 4 q0 7 6 8z" fill="#ffe3d2" stroke="#e0a894" stroke-width="1.3"/>
+          <path d="M122 90 q5 -2 5 4 q0 7 -6 8z" fill="#ffe3d2" stroke="#e0a894" stroke-width="1.3"/>
+
+          <!-- 左眼 -->
+          <g id="eye-l">
+            <g class="pupil">
+              <ellipse cx="67" cy="95" rx="11.5" ry="13" fill="#fff" stroke="#5a4a42" stroke-width="1.2"/>
+              <circle cx="67" cy="96" r="8.6" fill="url(#irisGrad)"/>
+              <circle cx="67" cy="96" r="3.8" fill="#1b2a3a"/>
+              <circle cx="64" cy="92.5" r="3" fill="#fff"/>
+              <circle cx="70.5" cy="99.5" r="1.5" fill="#fff" opacity=".9"/>
+            </g>
+            <path d="M56 86 q11 -8 22 0" fill="none" stroke="#5a3d2e" stroke-width="3" stroke-linecap="round"/>
+          </g>
+          <!-- 右眼 -->
+          <g id="eye-r">
+            <g class="pupil">
+              <ellipse cx="103" cy="95" rx="11.5" ry="13" fill="#fff" stroke="#5a4a42" stroke-width="1.2"/>
+              <circle cx="103" cy="96" r="8.6" fill="url(#irisGrad)"/>
+              <circle cx="103" cy="96" r="3.8" fill="#1b2a3a"/>
+              <circle cx="100" cy="92.5" r="3" fill="#fff"/>
+              <circle cx="106.5" cy="99.5" r="1.5" fill="#fff" opacity=".9"/>
+            </g>
+            <path d="M92 86 q11 -8 22 0" fill="none" stroke="#5a3d2e" stroke-width="3" stroke-linecap="round"/>
+          </g>
+          <!-- 开心弯眼（默认隐藏） -->
+          <path id="eye-happy-l" d="M57 95 q10 -12 20 0" fill="none" stroke="#5a3d2e" stroke-width="3.4" stroke-linecap="round" style="display:none"/>
+          <path id="eye-happy-r" d="M93 95 q10 -12 20 0" fill="none" stroke="#5a3d2e" stroke-width="3.4" stroke-linecap="round" style="display:none"/>
+          <!-- 眉毛 -->
+          <path id="brow-l" d="M59 75 q8 -4 16 -1" fill="none" stroke="#6b4f37" stroke-width="2" stroke-linecap="round"/>
+          <path id="brow-r" d="M95 74 q8 -3 16 1" fill="none" stroke="#6b4f37" stroke-width="2" stroke-linecap="round"/>
+          <!-- 腮红 -->
+          <ellipse id="blush-l" cx="58" cy="107" rx="7" ry="3.6" fill="#ffb3c1" opacity=".55"/>
+          <ellipse id="blush-r" cx="112" cy="107" rx="7" ry="3.6" fill="#ffb3c1" opacity=".55"/>
+          <!-- 嘴（多套，按表情切换） -->
+          <g id="mouths">
+            <path id="m-smile" d="M79 111 q6 5 12 0" fill="none" stroke="#c96a5a" stroke-width="2" stroke-linecap="round"/>
+            <path id="m-open" d="M78 110 q7 9 14 0 z" fill="#a34848" stroke="#c96a5a" stroke-width="1.4" style="display:none"/>
+            <path id="m-grin" d="M76 109 q9 12 18 0 q-9 4 -18 0z" fill="#a34848" stroke="#c96a5a" stroke-width="1.4" style="display:none"/>
+            <ellipse id="m-o" cx="85" cy="112" rx="4.5" ry="5.5" fill="#a34848" stroke="#c96a5a" stroke-width="1.4" style="display:none"/>
+            <path id="m-cat" d="M80 110 q2.5 3 5 0 q2.5 3 5 0" fill="none" stroke="#c96a5a" stroke-width="2" stroke-linecap="round" style="display:none"/>
+            <path id="m-flat" d="M79 112 h12" fill="none" stroke="#c96a5a" stroke-width="2" stroke-linecap="round" style="display:none"/>
+            <path id="m-wavy" d="M78 112 q3 -3 4 0 q1 3 4 0 q2 -2 4 1" fill="none" stroke="#c96a5a" stroke-width="2" stroke-linecap="round" style="display:none"/>
+            <path id="m-sad" d="M79 115 q6 -5 12 0" fill="none" stroke="#c96a5a" stroke-width="2" stroke-linecap="round" style="display:none"/>
+            <path id="m-angry" d="M80 113 l4 2 l4 -2" fill="none" stroke="#c96a5a" stroke-width="2" stroke-linecap="round" style="display:none"/>
+          </g>
+
+          <!-- 刘海 -->
+          <path d="M48 84 q-3 -42 37 -44 q40 2 37 44 q-4 -8 -8 -12 q-1 8 -4 12 q-3 -9 -8 -13 q-1 8 -5 12 q-3 -8 -7 -11 q-2 7 -6 10 q-3 -6 -6 -9 q-3 5 -7 8 q-3 -5 -6 -7 q-4 5 -8 10 q-3 -4 -4 -8 q-4 5 -5 8z"
+                fill="url(#hairGrad)" stroke="#6b4f37" stroke-width="1.6"/>
+          <!-- 呆毛 -->
+          <path id="ahoge" d="M85 42 q-2 -14 8 -20 q-8 2 -10 -8 q6 12 -2 18 q-4 3 4 10z" fill="url(#hairGrad)" stroke="#6b4f37" stroke-width="1.4"/>
+        </g>
+      </g>
+    </g>
+  </svg>
+
+  <!-- 头顶特效符号层 -->
+  <div id="fx"></div>
+  <!-- 台词气泡 -->
+  <div id="bubble"></div>
+</div>
+<script src="pet.js"></script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><style>
+  html,body{margin:0;padding:0;width:92px;height:92px;background:transparent;overflow:hidden;}
+  body{cursor:grab;user-select:none}
+  body.dragging{cursor:grabbing}
+  img{width:92px;height:92px;display:block;-webkit-user-drag:none;pointer-events:none;will-change:transform}
+
+  /* 待机呼吸 */
+  @keyframes breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+  .fx-breathe{animation:breathe 2.6s ease-in-out infinite}
+  /* 走路：左右轻摆 + 小跳 */
+  @keyframes walk{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-7px) rotate(4deg)}}
+  .fx-walk{animation:walk .5s ease-in-out infinite}
+  /* 奔跑：更快更弹 */
+  @keyframes run{0%,100%{transform:translateY(0) rotate(-9deg) scale(1.02)}50%{transform:translateY(-11px) rotate(9deg) scale(1.04)}}
+  .fx-run{animation:run .28s ease-in-out infinite}
+  /* 飞行（被扔出）：旋转 */
+  @keyframes fly{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+  .fx-fly{animation:fly .5s linear infinite}
+  /* 睡觉：慢速摇摆 */
+  @keyframes sleep{0%,100%{transform:rotate(-7deg) scale(.96)}50%{transform:rotate(7deg) scale(.98)}}
+  .fx-sleep{animation:sleep 3.2s ease-in-out infinite}
+  /* 落地挤压 */
+  @keyframes squash{0%{transform:scale(1.15,.85)}45%{transform:scale(.92,1.1)}100%{transform:scale(1,1)}}
+  .fx-squash{animation:squash .32s ease-out}
+  /* 开心（开启跟随） */
+  @keyframes happy{0%,100%{transform:translateY(0) scale(1)}30%{transform:translateY(-10px) scale(1.08)}60%{transform:translateY(0) scale(.95)}}
+  .fx-happy{animation:happy .7s ease-in-out}
+  .flip{transform:scaleX(-1) !important;animation:none}
+  .flip.fx-walk{animation:walkFlip .5s ease-in-out infinite}
+  @keyframes walkFlip{0%,100%{transform:scaleX(-1) translateY(0) rotate(4deg)}50%{transform:scaleX(-1) translateY(-7px) rotate(-4deg)}}
+  .flip.fx-run{animation:runFlip .28s ease-in-out infinite}
+  @keyframes runFlip{0%,100%{transform:scaleX(-1) translateY(0) rotate(9deg)}50%{transform:scaleX(-1) translateY(-11px) rotate(-9deg)}}
+
+  /* 交互粒子（❤ / ✦） */
+  .particle{position:fixed;font-size:15px;pointer-events:none;animation:pop .8s ease-out forwards}
+  @keyframes pop{
+    0%{opacity:1;transform:translate(0,0) scale(.6)}
+    100%{opacity:0;transform:translate(var(--px),var(--py)) scale(1.4)}
+  }
+</style></head>
+<body>
+  <img id="pet" alt="pet">
+  <script src="ball.js"></script>
+</body>
+</html>

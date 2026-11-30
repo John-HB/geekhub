@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><style>
+  html,body{margin:0;padding:0;width:240px;height:340px;background:transparent;overflow:hidden}
+  body{cursor:grab;user-select:none}
+  body.dragging{cursor:grabbing}
+  canvas{display:block}
+  #stage{width:240px;height:340px;transform-origin:50% 100%}
+  #stage.fly{animation:spin .55s linear infinite}
+  @keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+  #stage.squash{animation:squash .34s ease-out}
+  @keyframes squash{0%{transform:scale(1.18,.82)}45%{transform:scale(.9,1.1)}100%{transform:scale(1,1)}}
+  #bubble{
+    position:absolute;top:2px;right:0;max-width:180px;padding:6px 10px;
+    background:#fff;color:#4a3b33;border:2px solid #e8b4c4;border-radius:10px;
+    font-size:11px;line-height:1.45;font-family:"Microsoft YaHei UI";
+    opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;
+    box-shadow:0 3px 10px rgba(0,0,0,.25);z-index:10;
+  }
+  #bubble.show{opacity:1;transform:translateY(5px)}
+  .particle{position:fixed;font-size:14px;pointer-events:none;animation:pop .85s ease-out forwards}
+  @keyframes pop{0%{opacity:1;transform:translate(0,0) scale(.6)}100%{opacity:0;transform:translate(var(--px),var(--py)) scale(1.4)}}
+  #loading{position:absolute;left:0;right:0;top:45%;text-align:center;color:#c9d4e6;font-family:"Microsoft YaHei UI";font-size:12px}
+  .breakthrough-banner{
+    position:fixed;left:0;right:0;top:78px;z-index:99;text-align:center;pointer-events:none;
+    font-family:"Microsoft YaHei UI";font-size:15px;font-weight:800;letter-spacing:1px;
+    color:#fff;text-shadow:0 0 8px var(--bc,#ffd700),0 2px 6px rgba(0,0,0,.6);
+    white-space:nowrap;animation:btFloat 3s ease-out forwards;
+  }
+  @keyframes btFloat{
+    0%{opacity:0;transform:translateY(14px) scale(.7)}
+    18%{opacity:1;transform:translateY(0) scale(1.08)}
+    30%{transform:scale(1)}
+    82%{opacity:1;transform:translateY(-8px)}
+    100%{opacity:0;transform:translateY(-24px)}
+  }
+</style></head>
+<body>
+<div id="stage" style="position:relative">
+  <div id="bubble"></div>
+</div>
+<div id="loading">加载模型中…</div>
+<script src="lib/pixi.js"></script>
+<script src="lib/live2d.min.js"></script>
+<script src="lib/live2dcubismcore.min.js"></script>
+<script src="lib/pixi-live2d.min.js"></script>
+<script src="live2d.js"></script>
+</body>
+</html>

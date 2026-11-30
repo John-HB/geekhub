@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><title>便签</title><style>
+  body{margin:0;font-family:"Microsoft YaHei UI";background:#fff9c4;color:#4a3b33;user-select:none}
+  .bar{height:30px;background:#f5e6a8;display:flex;align-items:center;justify-content:space-between;padding:0 8px;cursor:move}
+  .bar span{font-size:12px;font-weight:500}
+  .bar button{border:0;background:transparent;cursor:pointer;font-size:16px;color:#8a6d3b;padding:0 6px}
+  .bar button:hover{color:#c0392b}
+  textarea{width:100%;height:calc(100vh - 30px);border:0;outline:none;resize:none;background:transparent;
+           color:#4a3b33;font-family:inherit;font-size:14px;line-height:1.6;padding:12px;box-sizing:border-box}
+  textarea::placeholder{color:#b3a373}
+</style></head>
+<body>
+<div class="bar" id="bar"><span>🗒 我的便签</span><button id="close" title="关闭">×</button></div>
+<textarea id="txt" placeholder="随手记点什么…（自动保存）"></textarea>
+<script src="note.js"></script>
+</body></html>

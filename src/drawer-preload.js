@@ -1,0 +1,26 @@
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+contextBridge.exposeInMainWorld('drawerApi', {
+  groups: () => ipcRenderer.invoke('desktop-groups'),
+  items: () => ipcRenderer.invoke('desktop-items'),
+  itemMap: () => ipcRenderer.invoke('desktop-item-map'),
+  icon: (p) => ipcRenderer.invoke('desktop-icon', p),
+  addPaths: (group, paths) => ipcRenderer.invoke('drawer-add-paths', { group, paths }),
+  pathForFile: (file) => webUtils.getPathForFile(file),
+  groupCreate: (name) => ipcRenderer.invoke('desktop-group-create', name),
+  groupDelete: (name) => ipcRenderer.invoke('desktop-group-delete', name),
+  groupRename: (oldName, newName) => ipcRenderer.invoke('desktop-group-rename', { oldName, newName }),
+  groupRemove: (group, ids) => ipcRenderer.invoke('desktop-group-remove', { group, ids }),
+  open: (target) => ipcRenderer.invoke('desktop-open', target),
+  restoreAll: () => ipcRenderer.invoke('drawer-restore-all'),
+  storePath: () => ipcRenderer.invoke('drawer-store-path'),
+  dragStart: (p, icon, id) => ipcRenderer.send('drawer-start-drag', p, icon, id),
+  onDragEnded: (cb) => ipcRenderer.on('drawer-drag-ended', (e, r) => cb(r)),
+  dragCheck: (id) => ipcRenderer.invoke('drawer-dragout-check', id),
+  dragFinish: (id) => ipcRenderer.invoke('drawer-dragout-finish', id),
+  move: (dx, dy) => ipcRenderer.send('drawer-move', dx, dy),
+  close: () => ipcRenderer.send('drawer-close'),
+  openMain: () => ipcRenderer.send('drawer-open-main'),
+  style: () => ipcRenderer.invoke('drawer-style'),
+  styleSet: (patch) => ipcRenderer.invoke('drawer-style-set', patch),
+  onStyle: (cb) => ipcRenderer.on('drawer-style-changed', (e, s) => cb(s))
+});

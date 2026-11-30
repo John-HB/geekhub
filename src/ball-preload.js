@@ -1,0 +1,27 @@
+const { contextBridge, ipcRenderer } = require('electron');
+contextBridge.exposeInMainWorld('ballApi', {
+  onPet: (cb) => ipcRenderer.on('set-pet', (e, p) => cb(p)),
+  drag: (dx, dy) => ipcRenderer.send('ball-drag', dx, dy),
+  click: () => ipcRenderer.send('ball-click'),
+  state: (s) => ipcRenderer.send('ball-state', s),
+  menu: () => ipcRenderer.send('ball-menu'),
+  release: () => ipcRenderer.send('ball-release'),
+  dragStart: (gx, gy) => ipcRenderer.send('ball-drag-start', gx, gy),
+  getTheme: () => ipcRenderer.invoke('get-pet-theme'),
+  getLive2dModel: () => ipcRenderer.invoke('get-live2d-model'),
+  hit: (v) => ipcRenderer.send('ball-hit', v),
+  petState: () => ipcRenderer.invoke('pet-state'),
+  getLine: (scene) => ipcRenderer.invoke('get-line', scene),
+  getEyeSpeed: () => ipcRenderer.invoke('get-eye-speed'),
+  getFps: () => ipcRenderer.invoke('get-pet-fps'),
+  onFps: (cb) => ipcRenderer.on('pet-fps-changed', (e, v) => cb(v)),
+  onExpDemo: (cb) => ipcRenderer.on('ball-expression-demo', () => cb()),
+  onEyeSpeed: (cb) => ipcRenderer.on('eye-speed-changed', (e, v) => cb(v)),
+  loadTheme: (name) => ipcRenderer.invoke('load-pet-theme', name),
+  onTheme: (cb) => ipcRenderer.on('pet-theme-changed', (e, t) => cb(t)),
+  onMotion: (cb) => ipcRenderer.on('ball-motion', (e, m) => cb(m)),
+  onFx: (cb) => ipcRenderer.on('ball-fx', (e, f) => cb(f)),
+  onBreakthrough: (cb) => ipcRenderer.on('ball-breakthrough', (e, d) => cb(d)),
+  onInteract: (cb) => ipcRenderer.on('ball-interact', (e, d) => cb(d)),
+  onCursor: (cb) => ipcRenderer.on('ball-cursor', (e, d) => cb(d))
+});

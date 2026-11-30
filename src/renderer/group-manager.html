@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><title>切换分组管理</title><style>
+  :root { --bg:#1e1e1e;--panel:#252526;--card:#2d2d30;--border:#3e3e3e;--text:#d4d4d4;--muted:#9d9d9d;--accent:#007acc; }
+  body{margin:0;background:var(--bg);color:var(--text);font-family:"Microsoft YaHei UI";font-size:13px;display:flex;height:100vh}
+  .side{width:210px;background:var(--panel);border-right:1px solid var(--border);padding:14px;overflow-y:auto}
+  .side h3{margin:0 0 12px;font-size:14px}
+  .grp{padding:9px 11px;border-radius:8px;cursor:pointer;margin-bottom:5px;display:flex;justify-content:space-between;align-items:center}
+  .grp:hover{background:var(--card)}
+  .grp.active{background:var(--accent);color:#fff}
+  .grp .del{opacity:.6;font-size:16px;padding:0 4px}
+  .grp .del:hover{opacity:1}
+  .newgrp{width:100%;padding:8px;border:1px dashed var(--border);background:transparent;color:var(--text);border-radius:8px;cursor:pointer;margin-top:8px}
+  .newgrp:hover{border-color:var(--accent)}
+  .newbox{padding:8px;background:var(--card);border:1px solid var(--accent);border-radius:8px;margin-top:8px}
+  .newbox input{width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font-family:inherit;font-size:12px;box-sizing:border-box}
+  .nb-btns{display:flex;gap:6px;margin-top:6px}
+  .nb-btns .mini{flex:1}
+  .hidden{display:none!important}
+  .grp .rn{opacity:.6;font-size:12px;padding:0 4px}
+  .grp .rn:hover{opacity:1;color:var(--accent)}
+  .rename-box{display:flex;gap:4px;flex:1}
+  .rename-box input{flex:1;min-width:0;padding:3px 6px;border:1px solid var(--accent);border-radius:5px;background:var(--bg);color:var(--text);font-family:inherit;font-size:12px}
+  .main{flex:1;display:flex;flex-direction:column;padding:14px 18px;min-width:0}
+  .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+  .head h2{margin:0;font-size:16px}
+  .tip{color:var(--muted);font-size:12px}
+  #models{flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;align-content:start}
+  .m{padding:8px 10px;border:1px solid var(--border);border-radius:8px;cursor:pointer;display:flex;justify-content:space-between;gap:6px;align-items:center}
+  .m:hover{border-color:var(--accent)}
+  .m.on{background:var(--accent-soft,#224466);border-color:var(--accent)}
+  .m .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .m .ck{color:var(--accent);font-weight:bold}
+  .foot{padding-top:10px;display:flex;gap:8px;justify-content:flex-end}
+  button{font-family:inherit}
+  .btn{padding:8px 18px;border:0;border-radius:8px;background:var(--accent);color:#fff;cursor:pointer}
+  .btn.sec{background:var(--card);color:var(--text);border:1px solid var(--border)}
+  .toolbar{display:flex;gap:6px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+  .toolbar input{flex:1;min-width:120px;padding:7px 10px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);font-family:inherit;font-size:12px}
+  .mini{padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:var(--card);color:var(--text);cursor:pointer;font-size:12px;font-family:inherit;white-space:nowrap}
+  .mini:hover{border-color:var(--accent);color:var(--accent)}
+  .m.shiftmark{box-shadow:0 0 0 2px #e91e63 inset}
+</style></head>
+<body>
+<aside class="side">
+  <h3>切换分组</h3>
+  <div id="groups"></div>
+  <div id="newbox" class="newbox hidden">
+    <input id="newname" type="text" placeholder="分组名称…" maxlength="20">
+    <div class="nb-btns"><button class="mini" id="btn-newok">创建</button><button class="mini" id="btn-newcancel">取消</button></div>
+  </div>
+  <button class="newgrp" id="btn-new">＋ 新建分组</button>
+  <div class="tip" style="margin-top:12px">不选择分组时，使用「♥ 喜欢的」作为切换来源。双击分组可改名。</div>
+</aside>
+<main class="main">
+  <div class="head"><h2 id="title">♥ 喜欢的</h2><div class="tip" id="count"></div></div>
+  <div class="toolbar">
+    <input id="search" type="text" placeholder="搜索角色名…">
+    <button class="mini" id="btn-all">全选</button>
+    <button class="mini" id="btn-none">清空</button>
+    <button class="mini" id="btn-invert">反选</button>
+    <button class="mini" id="btn-searchadd">搜索结果全选</button>
+    <button class="mini" id="btn-searchdel">搜索结果取消</button>
+  </div>
+  <div id="models"></div>
+  <div class="foot"><button class="btn sec" id="btn-close">关闭</button><button class="btn" id="btn-save">保存分组</button></div>
+</main>
+<script src="group-manager.js"></script>
+</body></html>

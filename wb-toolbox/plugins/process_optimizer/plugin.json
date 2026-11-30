@@ -1,0 +1,9 @@
+{
+  "id": "process_optimizer",
+  "name": "进程优化",
+  "icon": "⚡",
+  "description": "释放 WorkBuddy 后台进程占用的内存，保留主程序",
+  "entry": "plugin.py",
+  "order": 10,
+  "enabled": true
+}

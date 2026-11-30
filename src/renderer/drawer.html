@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><title>桌面抽屉</title><style>
+  :root { --bg:rgba(32,36,44,.88); --panel:rgba(52,58,70,.85); --border:rgba(255,255,255,.14); --text:#e8eaed; --muted:#a8b0bd; --accent:#5b9dff; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; overflow:hidden; background:transparent; font-family:"Microsoft YaHei UI"; color:var(--text); user-select:none; }
+  .box { height:100%; display:flex; flex-direction:column; background:var(--bg); border:1px solid var(--border); border-radius:16px; overflow:hidden; box-shadow:0 6px 22px rgba(30,64,110,.16); }
+  .bar { height:34px; display:flex; align-items:center; gap:6px; padding:0 10px; cursor:move; background:rgba(255,255,255,.05); border-bottom:1px solid var(--border); -webkit-app-region:drag; }
+  .bar .ttl { flex:1; font-size:12px; font-weight:500; }
+  .bar button { border:0; background:transparent; color:var(--text); opacity:.72; cursor:pointer; font-size:14px; padding:2px 6px; border-radius:5px; -webkit-app-region:no-drag; }
+  .bar button:hover { opacity:1; background:rgba(120,150,200,.18); color:var(--text); }
+  #settings { padding:8px 10px; border-bottom:1px solid var(--border); display:flex; flex-direction:column; gap:6px; }
+  #settings label { font-size:10px; color:var(--muted); display:flex; align-items:center; gap:6px; }
+  #settings input[type=range] { flex:1; }
+  #settings input[type=color] { width:32px; height:22px; border:1px solid var(--border); border-radius:4px; background:transparent; cursor:pointer; }
+  .preset { padding:3px 8px; border:1px solid var(--border); border-radius:6px; background:var(--panel); color:var(--text); cursor:pointer; font-size:10px; font-family:inherit; }
+  .preset:hover { border-color:var(--accent); }
+  body.collapsed .bar, body.collapsed #tabs, body.collapsed #newbox, body.collapsed #content, body.collapsed #settings { display:none!important; }
+  body.collapsed .box { background:transparent!important; border:none!important; box-shadow:none!important; backdrop-filter:none!important; }
+  .mini { display:none; width:46px; height:46px; margin:auto; align-items:center; justify-content:center; font-size:22px; cursor:pointer; border-radius:50%; background:linear-gradient(145deg,#5ea0ff,#2b62d9); border:2px solid rgba(255,255,255,.85); box-shadow:0 4px 14px rgba(20,60,120,.5); -webkit-app-region:drag; position:relative; }
+  .mini .exp { position:absolute; right:-3px; bottom:-3px; width:18px; height:18px; border-radius:50%; background:#fff; color:#2b62d9; font-size:11px; line-height:17px; text-align:center; display:flex; align-items:center; justify-content:center; -webkit-app-region:no-drag; cursor:pointer; box-shadow:0 1px 5px rgba(20,60,120,.4); font-weight:700; }
+  .mini .exp:hover { transform:scale(1.15); }
+  body.collapsed .mini { display:flex; }
+  .tabs { display:flex; gap:4px; padding:8px; overflow-x:auto; border-bottom:1px solid var(--border); }
+  .tabs::-webkit-scrollbar { height:4px; } .tabs::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+  .tab { padding:5px 10px; border-radius:12px; background:var(--panel); color:var(--muted); cursor:pointer; font-size:11px; white-space:nowrap; border:1px solid transparent; }
+  .tab.active { background:var(--accent); color:#fff; }
+  .tab .x { margin-left:5px; opacity:.6; }
+  .tab .x:hover { opacity:1; }
+  .tab.new { border:1px dashed var(--border); background:transparent; }
+  #newbox { display:flex; gap:4px; padding:6px 8px; }
+  #newbox input { flex:1; min-width:0; padding:5px 8px; border:1px solid var(--accent); border-radius:6px; background:rgba(0,0,0,.25); color:var(--text); font-family:inherit; font-size:11px; }
+  #newbox button { padding:4px 9px; border:0; border-radius:6px; background:var(--accent); color:#fff; cursor:pointer; font-size:11px; }
+  #content { flex:1; overflow-y:auto; padding:10px; display:grid; grid-template-columns:repeat(auto-fill,minmax(66px,1fr)); gap:6px; align-content:start; }
+  #content::-webkit-scrollbar { width:5px; } #content::-webkit-scrollbar-thumb { background:var(--border); border-radius:3px; }
+  .item { background:var(--item-bg, rgba(220,235,252,.5)); border:1px solid transparent; border-radius:10px; padding:8px 3px; text-align:center; cursor:pointer; position:relative; transition:background .15s, transform .12s; }
+  .item:hover { transform:translateY(-2px); background:rgba(255,255,255,.45); border-color:var(--accent); }
+  .item.dragging { opacity:.4; }
+  .item img { -webkit-user-drag:none; pointer-events:none; }  /* 防止把图标当 png 文件拖出去 */
+  .item .nm { color:var(--item-text,#25364d); font-weight:500; }
+  .item .rm { color:var(--item-rm,#5a6b80); }
+  .drop-hint { color:var(--hint-text,#3c5878); background:var(--hint-bg,rgba(255,255,255,.45)); }
+  .item img,.item .ic { width:28px; height:28px; object-fit:contain; display:block; margin:0 auto 4px; font-size:22px; line-height:28px; }
+  .item .nm { font-size:9px; line-height:1.2; word-break:break-all; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .item .rm { position:absolute; top:2px; right:3px; font-size:10px; color:var(--muted); opacity:0; }
+  .item:hover .rm { opacity:1; }
+  .drop-hint { grid-column:1/-1; text-align:center; color:var(--muted); font-size:11px; padding:18px 8px; border:2px dashed var(--border); border-radius:10px; }
+  #content.dragover { background:rgba(91,157,255,.1); }
+  .hidden { display:none!important; }
+</style></head>
+<body>
+<div class="box">
+  <div class="mini" id="mini" title="拖动移动位置 · 点右下角 ▸ 展开"><span>📦</span><span class="exp" id="mini-exp" title="展开抽屉">▸</span></div>
+  <div class="bar" id="bar">
+    <span>📦</span><span class="ttl">桌面抽屉</span>
+    <button id="btn-fold" title="折叠/展开">▾</button>
+    <button id="btn-setting" title="外观设置">⚙</button>
+    <button id="btn-main" title="打开主界面">⊞</button>
+    <button id="btn-close" title="隐藏">×</button>
+  </div>
+  <div id="settings" class="hidden">
+    <label>透明度 <input type="range" id="set-opacity" min="20" max="100" value="88"><span id="op-val">88%</span></label>
+    <label>背景色 <input type="color" id="set-color" value="#20242c"></label>
+    <label>预设
+      <button class="preset" data-c="#dbeafe" data-o="0.86">浅蓝渐变</button>
+      <button class="preset" data-c="#20242c" data-o="0.88">深色</button>
+      <button class="preset" data-c="#2b1f3d" data-o="0.9">紫夜</button>
+      <button class="preset" data-c="#1e3a2f" data-o="0.9">墨绿</button>
+    </label>
+    <button class="preset" id="btn-restore" style="margin-top:2px">↩ 全部图标还原到桌面</button>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div id="newbox" class="hidden"><input id="newname" placeholder="抽屉名…" maxlength="12"><button id="newok">建</button></div>
+  <div id="content"></div>
+</div>
+<script src="drawer.js"></script>
+</body></html>
