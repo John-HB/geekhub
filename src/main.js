@@ -14,26 +14,12 @@ let tray = null;
 let quitting = false;
 const running = new Map();
 
-const RES = path.join(__dirname, 'renderer');
+const RES = app.isPackaged
+  ? path.join(process.resourcesPath, 'app', 'src', 'renderer')
+  : path.join(__dirname, 'renderer');
 const PETS_DIR = path.join(RES, 'assets', 'pets');   // 三套主题头像
 const PET_DIR = path.join(RES, 'assets', 'pet');     // 托盘小图标
 const SETTINGS = path.join(app.getPath('userData'), 'settings.json');
-// 缩略图必须写到用户数据目录：打包后 asar 只读，写不进去。
-// 同时把旧版放在源码目录里的 .thumbs 迁移过来（迁移前好使、迁移后失效的根因）。
-const THUMBS_DIR = path.join(app.getPath('userData'), 'thumbs');
-(function migrateThumbs() {
-  try {
-    fs.mkdirSync(THUMBS_DIR, { recursive: true });
-    const legacy = THUMBS_DIR;
-    if (fs.existsSync(legacy)) {
-      for (const f of fs.readdirSync(legacy)) {
-        if (!f.toLowerCase().endsWith('.png')) continue;
-        const src = path.join(legacy, f), dst = path.join(THUMBS_DIR, f);
-        if (!fs.existsSync(dst)) { try { fs.copyFileSync(src, dst); } catch (e) {} }
-      }
-    }
-  } catch (e) {}
-})();
 
 let petTheme = '麦小雯';
 let uiTheme = 'dark';
@@ -56,8 +42,7 @@ let monitorWindow = null;           // 系统监控悬浮窗
 let clipboardHistory = [];          // 剪贴板历史
 let noteWindow = null;              // 便签窗口
 let noteText = '';                  // 便签内容
-let dailyData = { lastCheckin: '', streak: 0, tasks: {}, taskDate: '' };
-let gacha = { owned: {}, shards: 0, pulls: 0, last: null };  // 抽卡图鉴  // 签到与每日任务
+let dailyData = { lastCheckin: '', streak: 0, tasks: {}, taskDate: '' };  // 签到与每日任务
 // 经济系统：金币 / 背包 / 体力 / 打工
 let coins = 100;                    // 金币
 let inventory = {};                 // { 物品key: 数量 }
@@ -97,7 +82,6 @@ function loadSettings() {
     if (s.bagSlots && typeof s.bagSlots === 'object') bagSlots = s.bagSlots;
     if (s.workState && typeof s.workState === 'object') workState = Object.assign(workState, s.workState);
     if (s.dailyData && typeof s.dailyData === 'object') dailyData = Object.assign(dailyData, s.dailyData);
-    if (s.gacha && typeof s.gacha === 'object') gacha = Object.assign(gacha, s.gacha);
     if (s.petGrowth && typeof s.petGrowth === 'object') {
       petGrowth = Object.assign(petGrowth, s.petGrowth);
       // v2 迁移：旧版 10 级制 → 90 阶制
@@ -128,7 +112,7 @@ function saveSettings() {
   try { fs.writeFileSync(SETTINGS, JSON.stringify({
     petTheme, uiTheme, petMode, live2dModel, live2dSize, followSpeed, eyeSpeed,
     followMouse: phys.follow, favorites, switchGroups, switchGroup, petRunMode,
-    switchInterval, petGrowth, petBond, clipboardHistory, noteText, dailyData, gacha,
+    switchInterval, petGrowth, petBond, clipboardHistory, noteText, dailyData,
     coins, inventory, workState, bagSlots,
     outfitFamilies: OUTFIT_FAMILIES, customNames: MODEL_NAMES, desktopGroups, desktopItemMap, drawerStyle, drawerRoot, petFps,
     levelSystem: levelSystemKey
@@ -167,7 +151,6 @@ function modelDisplayName(n) {
   return n;
 }
 let pickerWindow = null;
-let gachaWindow = null;             // 模型扭蛋窗口
 function openPicker() {
   if (pickerWindow && !pickerWindow.isDestroyed()) { pickerWindow.focus(); return; }
   const d = ballDims();
@@ -180,17 +163,6 @@ function openPicker() {
   pickerWindow.on('closed', () => { pickerWindow = null; });
   ensureThumbs();   // 打开选择器时后台补缩略图
 }
-function openGacha() {
-  if (gachaWindow && !gachaWindow.isDestroyed()) { gachaWindow.focus(); return; }
-  gachaWindow = new BrowserWindow({
-    width: 860, height: 620, minWidth: 700, minHeight: 480,
-    title: '模型扭蛋', backgroundColor: '#1e1e1e',
-    webPreferences: { preload: path.join(__dirname, 'gacha-preload.js'), contextIsolation: true }
-  });
-  gachaWindow.loadFile(path.join(RES, 'gacha.html'));
-  gachaWindow.on('closed', () => { gachaWindow = null; });
-}
-
 // 缩略图：为没有缩略图的模型后台并发截图（thumbBusy 等定义在下方缩略图段落）
 // ===== 系统监控（CPU / 内存 / 网速 / 磁盘） =====
 let _cpuPrev = null;
@@ -958,114 +930,6 @@ function petInteract(kind, arg) {
   return { state: petState(), msg };
 }
 
-const RPS_CHOICES = [
-  { key:'rock',     icon:'✊', name:'石头' },
-  { key:'scissors', icon:'✌', name:'剪刀' },
-  { key:'paper',    icon:'🖐', name:'布' }
-];
-const RPS_DAILY_LIMIT = 20;
-function playRps(playerKey) {
-  const p = RPS_CHOICES.find(x => x.key === playerKey);
-  if (!p) return { ok:false, msg:'出拳无效' };
-  const day = todayStr();
-  if (dailyData.rpsDay !== day) { dailyData.rpsDay = day; dailyData.rpsWin = 0; dailyData.rpsPlay = 0; }
-  if ((dailyData.rpsPlay || 0) >= RPS_DAILY_LIMIT) return { ok:false, msg:'今天玩够啦，明天再来~' };
-  const pet = RPS_CHOICES[Math.floor(Math.random() * RPS_CHOICES.length)];
-  const order = ['rock','scissors','paper'];
-  const diff = (order.indexOf(p.key) - order.indexOf(pet.key) + 3) % 3;
-  const win = diff === 1, draw = diff === 0;
-  const st = petState();
-  dailyData.rpsPlay = (dailyData.rpsPlay || 0) + 1;
-  let reward = 0;
-  let msg;
-  if (win) {
-    reward = 8 + Math.floor(Math.random() * 13);
-    coins += reward;
-    st.affection += 1;
-    st.mood = Math.min(100, st.mood + 5);
-    dailyData.rpsWin = (dailyData.rpsWin || 0) + 1;
-    msg = `${pet.icon} 我出了${pet.name}，你赢了！+${reward} 金币`;
-  } else if (draw) {
-    st.mood = Math.min(100, st.mood + 2);
-    msg = `${pet.icon} 我也出${pet.name}，平局~`;
-  } else {
-    st.mood = Math.max(0, st.mood - 4);
-    msg = `${pet.icon} 我出${pet.name}，你输了，心情 -4`;
-  }
-  saveSettings();
-  if (ballWindow && !ballWindow.isDestroyed()) {
-    ballWindow.webContents.send('ball-interact', { kind:'rps', msg, outfit: st.outfit, mood: st.mood });
-  }
-  return { ok:true, win, draw, pet: pet.key, petIcon: pet.icon, reward, coins, msg,
-           plays: dailyData.rpsPlay, limit: RPS_DAILY_LIMIT };
-}
-
-// ===== 小游戏：模型抽卡 =====
-const GACHA_COST = 50;
-const GACHA_RARITY = [
-  { key:'ssr', name:'SSR', color:'#e0a836', weight: 4,  bonus: 120 },
-  { key:'sr',  name:'SR',  color:'#b06ad4', weight: 12, bonus: 60 },
-  { key:'r',   name:'R',   color:'#4a9de0', weight: 30, bonus: 25 },
-  { key:'n',   name:'N',   color:'#8a9aa8', weight: 54, bonus: 10 }
-];
-function hashStr(s) {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return h >>> 0;
-}
-function rarityOf(name) {
-  const r = hashStr(name) % 100;
-  if (r < 4) return GACHA_RARITY[0];
-  if (r < 16) return GACHA_RARITY[1];
-  if (r < 46) return GACHA_RARITY[2];
-  return GACHA_RARITY[3];
-}
-function gachaPull(count) {
-  count = Math.max(1, Math.min(10, parseInt(count, 10) || 1));
-  const cost = GACHA_COST * count;
-  if (coins < cost) return { ok:false, msg:`金币不足，需要 ${cost} 金币` };
-  const pool = live2dModels();
-  if (!pool.length) return { ok:false, msg:'没有可抽的模型' };
-  coins -= cost;
-  const results = [];
-  for (let i = 0; i < count; i++) {
-    const name = pool[Math.floor(Math.random() * pool.length)];
-    const rarity = rarityOf(name);
-    const first = !gacha.owned[name];
-    const shards = first ? 0 : (rarity.key === 'ssr' ? 20 : rarity.key === 'sr' ? 10 : rarity.key === 'r' ? 5 : 2);
-    gacha.owned[name] = (gacha.owned[name] || 0) + 1;
-    gacha.shards = (gacha.shards || 0) + shards;
-    const exp = first ? rarity.bonus : Math.floor(rarity.bonus / 4);
-    petGrowth.exp = (petGrowth.exp || 0) + exp;
-    const ns = stageForExp(petGrowth.exp);
-    if (ns > petGrowth.level) petGrowth.level = ns;
-    results.push({ name, display: modelDisplayName(name), rarity: rarity.key,
-                   rarityName: rarity.name, color: rarity.color, first, shards, exp });
-  }
-  gacha.pulls = (gacha.pulls || 0) + count;
-  gacha.last = results[results.length - 1].name;
-  saveSettings();
-  const best = results.find(r => r.first && r.rarity === 'ssr') || results.find(r => r.first && r.rarity === 'sr') || results.find(r => r.first);
-  const msg = best
-    ? `抽到了${best.rarityName} ${best.display}！经验 +${best.exp}`
-    : `抽到 ${results.length} 个模型，重复转化为 ${results.reduce((s,r)=>s+r.shards,0)} 碎片`;
-  if (ballWindow && !ballWindow.isDestroyed()) {
-    ballWindow.webContents.send('ball-interact', { kind:'gacha', msg, outfit: petState().outfit, mood: petState().mood });
-  }
-  return { ok:true, results, coins, shards:gacha.shards, msg };
-}
-function gachaCollection() {
-  const rarity = {};
-  GACHA_RARITY.forEach(r => rarity[r.key] = { total:0, owned:0 });
-  live2dModels().forEach(n => {
-    const r = rarityOf(n).key;
-    rarity[r].total++;
-    if (gacha.owned[n]) rarity[r].owned++;
-  });
-  return { owned:gacha.owned, shards:gacha.shards||0, pulls:gacha.pulls||0, rarity,
-           totalOwned:Object.keys(gacha.owned).length, totalModels:live2dModels().length };
-}
-
 // ===== 签到与每日任务 =====
 const DAILY_TASKS = [
   { key: 'interact', name: '互动 3 次',        target: 3,  reward: 20 },
@@ -1276,7 +1140,7 @@ function openGroupManager() {
 
 // 生成单个模型的缩略图（独立窗口渲染 → 截图保存）
 async function genOneThumb(name) {
-  const dir = THUMBS_DIR;
+  const dir = path.join(RES, 'assets', 'live2d', '.thumbs');
   const tp = path.join(dir, name + '.png');
   if (fs.existsSync(tp)) return true;
   const info = findModelFile(name);
@@ -1317,7 +1181,7 @@ let thumbBusy = false;
 const thumbPriority = [];
 async function ensureThumbs() {
   if (thumbBusy) return; thumbBusy = true;
-  const dir = THUMBS_DIR;
+  const dir = path.join(RES, 'assets', 'live2d', '.thumbs');
   fs.mkdirSync(dir, { recursive: true });
   let targetModels = live2dModels();
   if (process.env.THUMB_BATCH) {
@@ -1349,7 +1213,7 @@ async function ensureThumbs() {
 ipcMain.on('thumb-request', (event, name) => {
   name = String(name || '');
   if (!name) return;
-  const dir = THUMBS_DIR;
+  const dir = path.join(RES, 'assets', 'live2d', '.thumbs');
   if (fs.existsSync(path.join(dir, name + '.png'))) return;
   if (!thumbPriority.includes(name)) thumbPriority.push(name);
   if (!thumbBusy) ensureThumbs();
@@ -1510,26 +1374,13 @@ function growthTick() {
 }
 function findModelFile(name) {
   // 扫描目录内任意 model json（文件名不限：xxx.model3.json / model.json / xxx.model.json）
-  // asar 内路径大小写敏感：若精确名不存在，做一次大小写不敏感匹配（兼容从旧机器迁移的配置）
-  const base = path.join(RES, 'assets', 'live2d');
-  const resolveDir = () => {
-    const exact = path.join(base, name);
-    if (fs.existsSync(exact)) return exact;
-    try {
-      const hit = fs.readdirSync(base, { withFileTypes: true })
-        .find(e => e.isDirectory() && e.name.toLowerCase() === String(name).toLowerCase());
-      if (hit) return path.join(base, hit.name);
-    } catch (e) {}
-    return exact;
-  };
-  const d = resolveDir();
+  const d = path.join(RES, 'assets', 'live2d', name);
   try {
-    const entries = fs.readdirSync(d, { withFileTypes: true });
-    const files = entries.filter(e => e.isFile()).map(e => e.name);
+    const files = fs.readdirSync(d);
     const f3 = files.find(f => f.endsWith('.model3.json'));
-    if (f3) return { name: path.basename(d), file: f3, c3: true };
+    if (f3) return { name, file: f3, c3: true };
     const f2 = files.find(f => f.endsWith('.model.json') || f === 'model.json');
-    if (f2) return { name: path.basename(d), file: f2, c3: false };
+    if (f2) return { name, file: f2, c3: false };
   } catch (e) {}
   return null;
 }
@@ -2125,12 +1976,6 @@ function buildTrayMenu() {
         { label: '摸摸头', click: () => petInteract('pet') },
         { label: '聊聊天', click: () => petInteract('talk') },
         { type: 'separator' },
-        { label: '✊ 猜拳赢金币（今日 ' + (dailyData.rpsDay === todayStr() ? (dailyData.rpsPlay || 0) : 0) + '/' + RPS_DAILY_LIMIT + '）', submenu: RPS_CHOICES.map(c => ({
-            label: c.icon + ' ' + c.name,
-            click: () => playRps(c.key)
-          })) },
-        { label: '🎰 模型扭蛋', click: openGacha },
-        { type: 'separator' },
         { label: '🍬 喂食', submenu: FOODS.map(f => ({
             label: f.icon + ' ' + f.name + '（好感 +' + f.affection + '）',
             click: () => petInteract('feed', f.key)
@@ -2352,8 +2197,6 @@ ipcMain.on('ball-menu', () => {
     ...(petMode === 'live2d' ? [{
       label: '选择桌宠…', click: openPicker
     }, {
-      label: '🎰 模型扭蛋', click: openGacha
-    }, {
       label: 'Live2D 角色',
       submenu: live2dModels().map(m => ({
         label: m + (m === live2dModel ? '  ✓' : ''),
@@ -2501,7 +2344,7 @@ ipcMain.handle('market-list', async (event, src) => {
 // 本地已有模型（带来源分类、收藏/当前状态）
 ipcMain.handle('local-models', () => {
   const all = live2dModels();
-  const thumbDir = THUMBS_DIR;
+  const thumbDir = path.join(RES, 'assets', 'live2d', '.thumbs');
   return all.map(n => {
     let source = '官方/其他';
     if (n.startsWith('azur_')) source = '碧蓝航线';
@@ -2529,17 +2372,43 @@ ipcMain.handle('market-download', async (event, args) => {
   try { return await downloadModel(args.source, args.name, args.alias); }
   catch (e) { return { error: e.message }; }
 });
+
 // ===== 工具市场：从 GitHub 在线浏览 / 安装工具 =====
 const TOOL_REPO_API = 'https://api.github.com/repos/John-HB/geekhub-tools/contents/';
 const TOOL_REPO_RAW = 'https://raw.githubusercontent.com/John-HB/geekhub-tools/main/';
+const TOOL_REPO_CDN = 'https://cdn.jsdelivr.net/gh/John-HB/geekhub-tools@main/';
+// 多通道下载：raw → CDN → GitHub API(base64)，任一成功即可（raw 在国内常连不上）
+async function toolDownload(pathInRepo, meta) {
+  const enc = encodeURI(pathInRepo);
+  for (const u of [TOOL_REPO_RAW + enc, TOOL_REPO_CDN + enc]) {
+    try { return await httpsGet(u, 60000); } catch (e) {}
+  }
+  // 兜底：GitHub contents API（小文件直接返回 content，大文件走 blob sha）
+  try {
+    const j = JSON.parse((await httpsGet(TOOL_REPO_API + enc, 30000)).toString('utf-8'));
+    if (j.content) return Buffer.from(j.content.replace(/\s/g, ''), 'base64');
+    if (j.sha) {
+      const b = JSON.parse((await httpsGet('https://api.github.com/repos/John-HB/geekhub-tools/git/blobs/' + j.sha, 180000)).toString('utf-8'));
+      if (b.content) return Buffer.from(b.content.replace(/\s/g, ''), 'base64');
+    }
+  } catch (e) {}
+  throw new Error('下载失败（raw/CDN/API 均不可用）');
+}
 let _toolCatalog = null, _toolCatalogTs = 0;
 function toolLocalRoot() {
   // 开发模式写到源码 tools/；打包模式写到 exe 同级 resources/tools/
   return app.isPackaged ? path.join(process.resourcesPath, 'tools') : path.join(__dirname, 'tools');
 }
+// 通过 GitHub API 取仓库文件内容（raw.githubusercontent 常连不上，API 更稳）
+async function toolFile(pathInRepo) {
+  const buf = await httpsGet(TOOL_REPO_API + encodeURI(pathInRepo), 30000);
+  const j = JSON.parse(buf.toString('utf-8'));
+  if (j.content === undefined) throw new Error(j.message || '文件不存在');
+  return Buffer.from(j.content.replace(/\s/g, ''), 'base64');
+}
 async function toolCatalog() {
   if (_toolCatalog && Date.now() - _toolCatalogTs < 1800000) return _toolCatalog;
-  const buf = await httpsGet(TOOL_REPO_RAW + 'catalog.json', 30000);
+  const buf = await toolFile('catalog.json');
   const j = JSON.parse(buf.toString('utf-8'));
   if (!j || !Array.isArray(j.catalog)) throw new Error('工具清单格式异常');
   _toolCatalog = j; _toolCatalogTs = Date.now();
@@ -2561,7 +2430,7 @@ ipcMain.handle('toolmarket-list', async () => {
 ipcMain.handle('toolmarket-preview', async (event, args) => {
   try {
     const { category, dir } = args || {};
-    const buf = await httpsGet(TOOL_REPO_RAW + encodeURI('tools/' + category + '/' + dir + '/tool.md'), 30000);
+    const buf = await toolFile('tools/' + category + '/' + dir + '/tool.md');
     return { md: buf.toString('utf-8') };
   } catch (e) { return { error: e.message }; }
 });
@@ -2579,7 +2448,7 @@ ipcMain.handle('toolmarket-install', async (event, args) => {
     let n = 0;
     for (const f of files) {
       if (f.type !== 'file' || f.name === 'logs' || f.size > 200 * 1024 * 1024) continue;
-      const data = await httpsGet(TOOL_REPO_RAW + encodeURI('tools/' + category + '/' + dir + '/' + f.name), 180000);
+      const data = await toolDownload('tools/' + category + '/' + dir + '/' + f.name, f);
       fs.writeFileSync(path.join(dst, f.name), data);
       n++;
     }
@@ -2867,14 +2736,6 @@ ipcMain.handle('sys-snapshot', () => ({ snap: sysSnapshot(), history: _sysHistor
 ipcMain.on('open-monitor', () => { if (monitorWindow && !monitorWindow.isDestroyed()) { monitorWindow.show(); monitorWindow.focus(); } });
 ipcMain.handle('pet-state', () => { const st = petState(); return { ...st, title: affectionTitle(st.affection), moodLabel: moodLabel(st.mood), energyLabel: st.energy >= 70 ? '精力充沛' : st.energy >= 40 ? '有点累' : '筋疲力尽' }; });
 ipcMain.handle('pet-interact', (event, kind, arg) => petInteract(kind, arg));
-ipcMain.handle('rps-play', (event, choose) => playRps(choose));
-ipcMain.handle('gacha-pull', (event, count) => gachaPull(count));
-ipcMain.handle('gacha-collection', () => gachaCollection());
-ipcMain.on('gacha-close', () => { if (gachaWindow) gachaWindow.close(); });
-ipcMain.handle('thumb-path', (event, name) => {
-  const p = path.join(THUMBS_DIR, String(name || '') + '.png');
-  return fs.existsSync(p) ? p : null;
-});
 ipcMain.handle('pet-foods', () => FOODS);
 ipcMain.handle('pet-outfits', () => OUTFITS);
 ipcMain.handle('fav-list', () => favoritesList());
@@ -2992,7 +2853,7 @@ ipcMain.on('ball-hit', (event, hit) => {
   } catch (e) {}
 });
 ipcMain.handle('picker-list', () => {
-  const dir = THUMBS_DIR;
+  const dir = path.join(RES, 'assets', 'live2d', '.thumbs');
   // 读取模型分类配置（干净立绘 / 场景丰富 / 小动物Q版）
   let categories = null;
   try { categories = JSON.parse(fs.readFileSync(path.join(RES, 'assets', 'model-categories.json'), 'utf-8')); } catch (e) {}
