@@ -29,6 +29,7 @@
     <button class="topnav-item" data-page="monitor"><span class="tn-icon">📊</span><span>系统监控</span></button>
     <button class="topnav-item" data-page="efficiency"><span class="tn-icon">⚡</span><span>效率工具</span></button>
     <button class="topnav-item" data-page="market"><span class="tn-icon">🛒</span><span>模型市场</span></button>
+    <button class="topnav-item" data-page="toolmarket"><span class="tn-icon">🏪</span><span>工具市场</span></button>
     <button class="topnav-item" data-page="desktop"><span class="tn-icon">🧹</span><span>桌面整理</span></button>
     <button class="topnav-item" data-page="settings"><span class="tn-icon">⚙️</span><span>设置</span></button>
   </nav>
@@ -285,7 +286,22 @@
     </main>
   </div>
 
-  <!-- 效率工具页 -->
+  <!-- 工具市场页 -->
+  <div class="app-body page-hidden" id="page-toolmarket">
+    <main class="main market-page">
+      <div class="monitor-head">
+        <h2>🏪 工具市场</h2>
+        <span class="tip" id="tm-summary">加载中…</span>
+      </div>
+      <div class="market-toolbar">
+        <select id="tm-category"><option value="">全部分类</option></select>
+        <input id="tm-search" type="text" placeholder="搜索工具名称 / 描述 / 标签…" style="flex:1;min-width:200px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text)">
+      </div>
+      <div id="tm-list" class="market-list"></div>
+    </main>
+  </div>
+
+  <!-- 效率工具页 -->  <!-- 效率工具页 -->
   <div class="app-body page-hidden" id="page-efficiency">
     <main class="main efficiency-page">
       <h2>效率工具</h2>

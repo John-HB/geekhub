@@ -200,7 +200,7 @@ const REALM_COLORS = ['#9e9e9e','#4caf50','#03a9f4','#2196f3','#3f51b5','#9c27b0
 
 function switchPage(page) {
   document.querySelectorAll('.topnav-item').forEach(b => b.classList.toggle('active', b.dataset.page === page));
-  ['tools','pet','monitor','efficiency','market','desktop','settings'].forEach(p => {
+  ['tools','pet','monitor','efficiency','market','toolmarket','desktop','settings'].forEach(p => {
     const el = document.getElementById('page-' + p);
     if (el) el.classList.toggle('page-hidden', p !== page);
   });
@@ -209,6 +209,7 @@ function switchPage(page) {
   if (page === 'efficiency') refreshClipboard();
   if (page === 'desktop') refreshDesktop();
   if (page === 'market') initMarket();
+  if (page === 'toolmarket') initToolMarket();
   if (page === 'settings') refreshSettings();
 }
 document.querySelectorAll('.topnav-item').forEach(b => b.onclick = () => switchPage(b.dataset.page));
@@ -1003,3 +1004,85 @@ setInterval(() => {
   const petPage = document.getElementById('page-pet');
   if (petPage && !petPage.classList.contains('page-hidden') && !$('#pet-growth').classList.contains('hidden')) refreshGrowth();
 }, 10000);
+
+// ===== 工具市场：在线浏览 / 预览 / 安装 =====
+let _toolData = null;
+async function initToolMarket() {
+  if (_toolData) { renderToolMarket(); return; }
+  const box = $('#tm-list');
+  box.innerHTML = '<div class="tm-empty">正在加载工具清单…</div>';
+  const r = await window.api.toolmarketList();
+  if (r.error) { box.innerHTML = `<div class="tm-empty">加载失败：${r.error}</div>`; return; }
+  _toolData = r;
+  $('#tm-summary').textContent = `共 ${r.total} 个工具 · ${r.categories} 个分类 · 点击安装到本地`;
+  // 分类下拉
+  const sel = $('#tm-category');
+  sel.innerHTML = '<option value="">全部分类</option>' + r.catalog.map(c => `<option value="${c.category}">${c.category}</option>`).join('');
+  sel.onchange = renderToolMarket;
+  $('#tm-search').oninput = renderToolMarket;
+  renderToolMarket();
+}
+function renderToolMarket() {
+  const box = $('#tm-list');
+  const cat = $('#tm-category').value;
+  const q = ($('#tm-search').value || '').trim().toLowerCase();
+  const installed = new Set(_toolData.installed || []);
+  const list = [];
+  for (const c of _toolData.catalog) {
+    if (cat && c.category !== cat) continue;
+    for (const t of c.tools) {
+      if (q && !((t.name + t.description + (t.tags || []).join(' ')).toLowerCase().includes(q))) continue;
+      list.push(t);
+    }
+  }
+  if (!list.length) { box.innerHTML = '<div class="tm-empty">没有匹配的工具</div>'; return; }
+  box.innerHTML = list.map(t => {
+    const key = t.category + '/' + t.dir;
+    const has = installed.has(key);
+    return `<div class="tm-card">
+      <div class="tm-hd"><span class="tm-ico">🧰</span><span class="tm-name" title="${t.name}">${t.name}</span><span class="tm-cat">${t.category}</span></div>
+      <div class="tm-desc">${t.description || '暂无说明'}</div>
+      <div class="tm-btns">
+        <button data-act="preview" data-c="${t.category}" data-d="${t.dir}">预览</button>
+        <button data-act="install" data-c="${t.category}" data-d="${t.dir}" data-e="${t.exe || ''}" class="${has ? 'installed' : ''}">${has ? '已安装' : '安装'}</button>
+      </div></div>`;
+  }).join('');
+  [...box.querySelectorAll('button')].forEach(b => b.onclick = async () => {
+    const act = b.dataset.act, c = b.dataset.c, d = b.dataset.d;
+    if (act === 'preview') {
+      b.textContent = '加载中…';
+      const r = await window.api.toolmarketPreview({ category: c, dir: d });
+      b.textContent = '预览';
+      if (r.error) return toast('预览失败：' + r.error);
+      showToolPreview(c + ' / ' + d, r.md);
+    } else if (act === 'install') {
+      if (b.classList.contains('installed')) return;
+      b.textContent = '安装中…'; b.disabled = true;
+      const r = await window.api.toolmarketInstall({ category: c, dir: d, exe: b.dataset.e });
+      b.disabled = false;
+      if (r.error) { b.textContent = '安装'; return toast('安装失败：' + r.error); }
+      b.textContent = '已安装'; b.classList.add('installed');
+      _toolData.installed.push(c + '/' + d);
+      toast(`已安装：${d}（${r.files} 个文件）`);
+    }
+  });
+}
+function showToolPreview(title, md) {
+  let modal = $('#tool-preview-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'tool-preview-modal';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center';
+    modal.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:14px;width:min(700px,90vw);max-height:80vh;display:flex;flex-direction:column">
+      <div style="padding:14px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center">
+        <b id="tp-title" style="flex:1"></b><button id="tp-close" style="background:none;border:none;color:var(--text);font-size:20px;cursor:pointer">×</button>
+      </div><pre id="tp-body" style="padding:20px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.6;color:var(--text);margin:0"></pre>
+    </div>`;
+    document.body.appendChild(modal);
+    modal.querySelector('#tp-close').onclick = () => modal.style.display = 'none';
+    modal.onclick = (e) => { if (e.target === modal) modal.style.display = 'none'; };
+  }
+  modal.querySelector('#tp-title').textContent = title;
+  modal.querySelector('#tp-body').textContent = md || '（无说明）';
+  modal.style.display = 'flex';
+}

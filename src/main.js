@@ -2529,6 +2529,74 @@ ipcMain.handle('market-download', async (event, args) => {
   try { return await downloadModel(args.source, args.name, args.alias); }
   catch (e) { return { error: e.message }; }
 });
+// ===== 工具市场：从 GitHub 在线浏览 / 安装工具 =====
+const TOOL_REPO_API = 'https://api.github.com/repos/John-HB/geekhub-tools/contents/';
+const TOOL_REPO_RAW = 'https://raw.githubusercontent.com/John-HB/geekhub-tools/main/';
+let _toolCatalog = null, _toolCatalogTs = 0;
+function toolLocalRoot() {
+  // 开发模式写到源码 tools/；打包模式写到 exe 同级 resources/tools/
+  return app.isPackaged ? path.join(process.resourcesPath, 'tools') : path.join(__dirname, 'tools');
+}
+async function toolCatalog() {
+  if (_toolCatalog && Date.now() - _toolCatalogTs < 1800000) return _toolCatalog;
+  const buf = await httpsGet(TOOL_REPO_RAW + 'catalog.json', 30000);
+  const j = JSON.parse(buf.toString('utf-8'));
+  if (!j || !Array.isArray(j.catalog)) throw new Error('工具清单格式异常');
+  _toolCatalog = j; _toolCatalogTs = Date.now();
+  return j;
+}
+ipcMain.handle('toolmarket-list', async () => {
+  try {
+    const cat = await toolCatalog();
+    const root = toolLocalRoot();
+    const installed = new Set();
+    try {
+      for (const c of cat.catalog) for (const t of c.tools) {
+        if (fs.existsSync(path.join(root, c.category, t.dir))) installed.add(c.category + '/' + t.dir);
+      }
+    } catch (e) {}
+    return { total: cat.total_tools, categories: cat.categories, catalog: cat.catalog, installed: [...installed] };
+  } catch (e) { return { error: e.message }; }
+});
+ipcMain.handle('toolmarket-preview', async (event, args) => {
+  try {
+    const { category, dir } = args || {};
+    const buf = await httpsGet(TOOL_REPO_RAW + encodeURI('tools/' + category + '/' + dir + '/tool.md'), 30000);
+    return { md: buf.toString('utf-8') };
+  } catch (e) { return { error: e.message }; }
+});
+ipcMain.handle('toolmarket-install', async (event, args) => {
+  try {
+    const { category, dir, exe } = args || {};
+    if (!category || !dir) return { error: '参数不全' };
+    // 取该工具目录的文件列表（API 列目录，排除 logs）
+    const api = TOOL_REPO_API + encodeURI('tools/' + category + '/' + dir);
+    const buf = await httpsGet(api, 30000);
+    const files = JSON.parse(buf.toString('utf-8'));
+    if (!Array.isArray(files)) throw new Error('无法读取工具文件列表');
+    const dst = path.join(toolLocalRoot(), category, dir);
+    fs.mkdirSync(dst, { recursive: true });
+    let n = 0;
+    for (const f of files) {
+      if (f.type !== 'file' || f.name === 'logs' || f.size > 200 * 1024 * 1024) continue;
+      const data = await httpsGet(TOOL_REPO_RAW + encodeURI('tools/' + category + '/' + dir + '/' + f.name), 180000);
+      fs.writeFileSync(path.join(dst, f.name), data);
+      n++;
+    }
+    // refresh 主界面工具列表
+    try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('tools-changed'); } catch (e) {}
+    return { ok: true, files: n, path: dst };
+  } catch (e) { return { error: e.message }; }
+});
+ipcMain.handle('toolmarket-uninstall', async (event, args) => {
+  try {
+    const { category, dir } = args || {};
+    const dst = path.join(toolLocalRoot(), category, dir);
+    if (fs.existsSync(dst)) fs.rmSync(dst, { recursive: true, force: true });
+    try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('tools-changed'); } catch (e) {}
+    return { ok: true };
+  } catch (e) { return { error: e.message }; }
+});
 ipcMain.handle('clip-list', () => clipboardHistory);
 ipcMain.handle('clip-copy', (event, text) => { clipboard.writeText(text); return { ok: true }; });
 ipcMain.handle('clip-clear', () => { clipboardHistory = []; saveSettings(); return { ok: true }; });
