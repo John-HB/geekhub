@@ -1,0 +1,207 @@
+{
+ "type": "Live2D Model Setting",
+ "name": "",
+ "model": "model.moc",
+ "textures": [
+  "model.2048/texture_00.png"
+ ],
+ "physics": "physics.json",
+ "hit_areas": [
+  {
+   "name": "head",
+   "id": "D_REF_FACE"
+  },
+  {
+   "name": "head2",
+   "id": "D_REF_FACE2"
+  },
+  {
+   "name": "body",
+   "id": "D_REF_BODY"
+  },
+  {
+   "name": "tur",
+   "id": "D_REF.TUR"
+  },
+  {
+   "name": "tur2",
+   "id": "D_REF.TUR2"
+  }
+ ],
+ "motions": {
+  "idle": [
+   {
+    "file": "daiji_idle_01.mtn",
+    "fade_in": 1000,
+    "fade_out": 1000,
+    "priority": 1,
+    "sound": "test"
+   },
+   {
+    "file": "daiji_idle_02.mtn",
+    "fade_in": 1000,
+    "fade_out": 1000,
+    "priority": 1,
+    "sound": "test"
+   },
+   {
+    "file": "MISULI.mtn",
+    "fade_in": 1000,
+    "fade_out": 1000,
+    "priority": 1,
+    "sound": "test"
+   }
+  ],
+  "kiss": [
+   {
+    "file": "KISS.mtn",
+    "fade_in": 1000,
+    "fade_out": 0,
+    "priority": 2,
+    "sound": "test"
+   }
+  ],
+  "moxiong": [
+   {
+    "file": "moxiong_01.mtn",
+    "fade_in": 1000,
+    "fade_out": 0,
+    "priority": 2,
+    "sound": "test"
+   },
+   {
+    "file": "moxiong_02.mtn",
+    "fade_in": 1000,
+    "fade_out": 0,
+    "priority": 2,
+    "sound": "test"
+   }
+  ],
+  "open": [
+   {
+    "file": "TUR_OPEN.mtn",
+    "fade_in": 1000,
+    "fade_out": 0,
+    "priority": 2,
+    "sound": "test"
+   }
+  ],
+  "close": [
+   {
+    "file": "TUR_CLOSE.mtn",
+    "fade_in": 1000,
+    "fade_out": 0,
+    "priority": 2,
+    "sound": "test"
+   }
+  ],
+  "glass_on": [
+   {
+    "file": "GLASS_On.mtn",
+    "fade_in": 1000,
+    "fade_out": 0,
+    "priority": 2,
+    "sound": "test"
+   }
+  ]
+ },
+ "trigger": [
+  {
+   "id": "D_REF.TUR",
+   "actionType": "click",
+   "action": [
+    "close"
+   ],
+   "delay": 2500,
+   "delay_type": 2,
+   "interval": [
+    0
+   ],
+   "dialogue": "\u54fc\u54fc~\u5feb\u56de\u53bb\u5427\uff0c\u5c0f\u5bb6\u4f19\uff0c\u5e72\u5f97\u4e0d\u9519~\uff01"
+  },
+  {
+   "id": "D_REF.TUR2",
+   "actionType": "click",
+   "action": [
+    "open"
+   ],
+   "delay": 2500,
+   "delay_type": 2,
+   "interval": [
+    0
+   ],
+   "dialogue": "\u54e6\uff1f\u4f60\u662f\u5728\u5c0f\u77a7\u6211\u5417\uff1f"
+  },
+  {
+   "id": "D_REF_BODY",
+   "actionType": "stroke",
+   "action": [
+    "moxiong"
+   ],
+   "delay": 4500,
+   "delay_type": 2,
+   "interval": [
+    0
+   ],
+   "dialogue": "\u5929\u554a\uff0c\u4f60\u60f3\u5e72\u4ec0\u4e48\uff01\u6211\u4e5f\u662f\u4f1a\u751f\u6c14\u7684\uff01"
+  },
+  {
+   "id": "D_REF_FACE",
+   "actionType": "stroke",
+   "action": [
+    "kiss"
+   ],
+   "delay": 4500,
+   "delay_type": 2,
+   "interval": [
+    0
+   ],
+   "dialogue": "\u8fd9\u662f\u5bf9\u4f60\u7684\u5956\u52b1~"
+  },
+  {
+   "id": "D_REF_FACE",
+   "actionType": "click",
+   "action": [
+    "glass_off"
+   ],
+   "delay": 3500,
+   "delay_type": 2,
+   "interval": [
+    0
+   ],
+   "dialogue": "\u5514\u2026\u8fd9\u4ef6\u4e0d\u884c\uff0c\u592a\u8fc7\u8001\u571f\u4e86\u3002\u6307\u6325\u5b98\uff0c\u60a8\u5bf9\u81ea\u5df1\u7684\u7740\u88c5\u8981\u6c42\u8fd9\u4e48\u4f4e\u5417\uff1f"
+  },
+  {
+   "id": "D_REF_FACE2",
+   "actionType": "click",
+   "action": [
+    "glass_on"
+   ],
+   "delay": 4500,
+   "delay_type": 2,
+   "interval": [
+    0
+   ],
+   "dialogue": "\u9976\u4e86\u6211\u5427\uff01\u8bf7\u60a8\u5230\u4e00\u8fb9\u4f11\u606f\uff0c\u8ba9\u6211\u6765\u5e2e\u60a8\u6311\u9009\u5408\u9002\u7684\u8863\u670d\u3002"
+  }
+ ],
+ "auto_action": {
+  "action": "idle",
+  "delay": 10000
+ },
+ "head_offset": {
+  "x": 0,
+  "y": 300
+ },
+ "head_range": {
+  "x": 1,
+  "y": 1
+ },
+ "bodyRange": {
+  "x": 1
+ },
+ "eyeRange": {
+  "x": 0.9,
+  "y": 0.9
+ }
+}

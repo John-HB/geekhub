@@ -1,0 +1,59 @@
+{
+ "Type": "FacialExpression",
+ "FadeInTime": 0.3,
+ "FadeOutTime": 0.5,
+ "Parameters": [
+  {
+   "Id": "ParamEyeLOpen",
+   "Value": 1.2
+  },
+  {
+   "Id": "ParamEyeROpen",
+   "Value": 1.2
+  },
+  {
+   "Id": "ParamBrowLY",
+   "Value": 0.8
+  },
+  {
+   "Id": "ParamBrowRY",
+   "Value": 0.8
+  },
+  {
+   "Id": "ParamA",
+   "Value": 0.8
+  },
+  {
+   "Id": "ParamCheek",
+   "Value": 0.8
+  },
+  {
+   "Id": "ParamRabbitElimination",
+   "Value": 0
+  },
+  {
+   "Id": "ParamRabbitAppearance",
+   "Value": 1
+  },
+  {
+   "Id": "ParamRabbitSize",
+   "Value": 1.4
+  },
+  {
+   "Id": "ParamRabbitEar",
+   "Value": 1
+  },
+  {
+   "Id": "ParamRabbitX",
+   "Value": 0.6
+  },
+  {
+   "Id": "ParamRabbitY",
+   "Value": 0.2
+  },
+  {
+   "Id": "ParamRabbitLight",
+   "Value": 1
+  }
+ ]
+}

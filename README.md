@@ -7,9 +7,38 @@
 | 方式 | 适合 | 说明 |
 |---|---|---|
 | **运行包**（推荐） | 只想直接用 | 到 [Releases](../../releases) 下载 `GeekHub-Windows-x64.zip`，解压双击 `GeekHub.exe`，**免安装、免编译** |
-| **源码** | 想自己改 / 编译 | 下载本仓库源码或 `git clone`，按下方「运行」章节编译 |
+| **源码** | 想自己改 / 编译 | `git clone` 本仓库，按下方「从源码编译」步骤操作 |
 
-> 源码包不含打包后的 exe 与依赖；运行包开箱即用。模型资源约 450MB，clone 需要一些时间，网络不佳建议直接下运行包。
+> 运行包开箱即用。源码仓库的模型约 450MB，clone 需要一些时间，网络不佳建议直接下运行包。
+
+## 从源码编译（另一台电脑）
+
+```bash
+git clone https://github.com/John-HB/GeekHub.git
+cd GeekHub
+npm install          # 自动执行 postinstall，把 models/ 同步到代码目录
+npm start            # 开发模式运行
+npm run build        # 打包 exe → release/GeekHub/
+```
+
+只要能跑 `npm install`，模型会自动就位，**无需手动搬运文件**。
+
+## 源码目录结构
+
+代码 / 工具 / 模型三分区：
+
+```
+GeekHub/
+├── src/                  # ① 代码：Electron 主进程 + 渲染层
+├── wb-toolbox/           # ② 工具箱：Python + tkinter（进程与内存优化等）
+├── models/               # ③ 模型：200+ Live2D 角色（约 450MB）
+├── scripts/
+│   └── sync-models.js    #   npm install 时把 models/ 同步到 src/renderer/assets/live2d/
+├── package.json
+└── README.md
+```
+
+> `src/renderer/assets/live2d/` 是 `models/` 的同步副本，由 `npm install` 自动生成，不入库。
 
 ---
 

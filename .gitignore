@@ -5,6 +5,9 @@ _build/
 dist/
 *.log
 
+# 模型同步副本（源在 models/，postinstall 自动生成到此处，不入库）
+src/renderer/assets/live2d/
+
 # 运行时数据
 settings.json
 *.tmp
