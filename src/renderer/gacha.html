@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>模型扭蛋</title>
+<style>
+  :root { --bg:#1e1e1e; --panel:#252526; --line:#3a3a3a; --text:#e6e6e6; --muted:#9a9a9a; --accent:#007acc; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); padding:18px 22px; }
+  h1 { font-size:17px; font-weight:500; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:12px; margin-bottom:14px; }
+  .bar { display:flex; align-items:center; gap:10px; margin-bottom:16px; }
+  .pill { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:5px 12px; font-size:12px; }
+  button { background:var(--accent); color:#fff; border:none; border-radius:6px; padding:8px 14px; font-size:13px; cursor:pointer; }
+  button:disabled { opacity:.45; cursor:default; }
+  button.ghost { background:var(--panel); border:1px solid var(--line); color:var(--text); }
+  .result { display:grid; grid-template-columns:repeat(auto-fill,minmax(110px,1fr)); gap:10px; margin:14px 0; min-height:150px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; text-align:center; position:relative; }
+  .card img { width:100%; height:130px; object-fit:contain; display:block; background:#2d2d2d; }
+  .card .ph { width:100%; height:130px; display:flex; align-items:center; justify-content:center; font-size:34px; background:#2d2d2d; }
+  .card .rarity { position:absolute; top:6px; left:6px; font-size:10px; font-weight:500; padding:2px 6px; border-radius:4px; color:#fff; }
+  .card .new { position:absolute; top:6px; right:6px; font-size:10px; padding:2px 6px; border-radius:4px; background:#c0392b; color:#fff; }
+  .card .meta { padding:6px 4px; font-size:11px; line-height:1.4; }
+  .card .meta .n { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .card .meta .d { color:var(--muted); font-size:10px; }
+  .stats { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .empty { color:var(--muted); font-size:13px; grid-column:1/-1; text-align:center; padding-top:56px; }
+</style>
+</head>
+<body>
+<h1>模型扭蛋</h1>
+<div class="sub">花金币抽模型，重复模型自动转化为碎片。抽到的模型可直接设为桌宠。</div>
+<div class="bar">
+  <span class="pill" id="coins">金币：--</span>
+  <span class="pill" id="collection">图鉴：--</span>
+  <span class="pill" id="shards">碎片：--</span>
+  <span style="flex:1"></span>
+  <button id="pull1">抽一次（50）</button>
+  <button id="pull10">十连（500）</button>
+  <button class="ghost" id="close">关闭</button>
+</div>
+<div class="result" id="result"><div class="empty">点击上方按钮开始抽取</div></div>
+<div class="stats" id="stats"></div>
+<script src="gacha.js"></script>
+</body>
+</html>

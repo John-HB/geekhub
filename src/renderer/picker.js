@@ -8,7 +8,12 @@
   let activeCat = 'all';
   const CAT_ORDER = ['all', 'clean', 'small', 'scene'];
 
-  function thumbUrl(name) { return 'assets/live2d/.thumbs/' + name + '.png'; }
+  const thumbPaths = {};
+  const thumbStamp = {};
+  function thumbUrl(name) {
+    const p = thumbPaths[name];
+    return p ? ('file:///' + p.replace(/\\/g, '/') + '?t=' + (thumbStamp[name] || 0)) : '';
+  }
   function catBadge(cat) {
     const c = { clean: ['✨干净', '#2e7d5b'], small: ['🐾Q版', '#8e5bb5'], scene: ['🏞场景', '#a06b30'] }[cat];
     return c ? `<span class="cat" style="background:${c[1]}">${c[0]}</span>` : '';
@@ -70,6 +75,10 @@
     const data = await window.pickerApi.list();
     allModels = data.models;
     catInfo = data.categoryInfo || {};
+    await Promise.all(allModels.map(async (m) => {
+      const p = await window.pickerApi.thumbPath(m.name);
+      if (p) thumbPaths[m.name] = p;
+    }));
     renderFilters();
     renderGrid();
   }
@@ -109,14 +118,16 @@
   }
 
   // 缩略图生成完毕 → 就地更新对应卡片（不再整页重载，避免闪烁）
-  window.pickerApi.onThumb((name) => {
+  window.pickerApi.onThumb(async (name) => {
     thumbs[name] = true;
+    const p = await window.pickerApi.thumbPath(name);
+    if (p) { thumbPaths[name] = p; thumbStamp[name] = Date.now(); }
     const el = cards[name];
     if (el) {
       const t = el.querySelector('.thumb');
       if (t) {
         clearGen(el);
-        t.innerHTML = `<img src="${thumbUrl(name)}?t=${Date.now()}">`;
+        t.innerHTML = `<img src="${thumbUrl(name)}">`;
         const im = t.querySelector('img');
         if (im) im.onload = () => clearGen(el);
       }
