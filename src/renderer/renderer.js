@@ -679,7 +679,14 @@ async function loadMarketList(src) {
       const has = owned.includes(item.alias);
       const el = document.createElement('div');
       el.className = 'market-item' + (has ? ' owned' : '');
-      el.innerHTML = `<span class="nm" title="${item.name}">${item.name}${item.sizeMB ? ` <span class="mk-size">${item.sizeMB}MB</span>` : ''}${has ? '<span class="owned-tag">✓ 已下载</span>' : ''}</span>`;
+      // hub 源带预览缩略图：jsDelivr 主通道，失败切 raw，再失败隐藏
+      if (item.key === 'hub') {
+        const enc = encodeURIComponent(item.alias);
+        el.innerHTML = `<img class="mk-thumb" loading="lazy"
+          src="https://cdn.jsdelivr.net/gh/John-HB/geekhub@main/thumbs/${enc}.png"
+          onerror="if(!this.dataset.f){this.dataset.f=1;this.src='https://raw.githubusercontent.com/John-HB/geekhub/main/thumbs/${enc}.png';}else{this.style.display='none';}">`;
+      }
+      el.innerHTML += `<span class="nm" title="${item.name}">${item.name}${item.sizeMB ? ` <span class="mk-size">${item.sizeMB}MB</span>` : ''}${has ? '<span class="owned-tag">✓ 已下载</span>' : ''}</span>`;
       const b = document.createElement('button');
       b.className = 'ghost-btn';
       if (has) { b.textContent = '已下载'; b.disabled = true; }
