@@ -418,10 +418,10 @@ body {
 .tm-card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px; display:flex; flex-direction:column; gap:6px; }
 .tm-card .tm-hd { display:flex; align-items:center; gap:8px; }
 .tm-card .tm-ico { font-size:18px; }
-.tm-card .tm-name { flex:1; font-size:13px; font-weight:600; line-height:1.35; word-break:break-all; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-.tm-card .tm-cat { font-size:10px; color:var(--muted); background:var(--bg); padding:2px 7px; border-radius:8px; }
+.tm-card .tm-name { flex:1; min-width:0; font-size:13px; font-weight:600; line-height:1.35; word-break:break-all; white-space:normal; }
+.tm-card .tm-cat { font-size:10px; color:var(--muted); background:var(--bg); padding:2px 7px; border-radius:8px; flex-shrink:0; }
 .tm-card .tm-desc { font-size:11px; color:var(--muted); line-height:1.5; min-height:32px; }
-.tm-card .tm-btns { display:flex; gap:6px; margin-top:2px; }
+.tm-card .tm-btns { display:flex; gap:6px; margin-top:auto; padding-top:2px; }
 .tm-card .tm-btns button { flex:1; padding:5px 8px; font-size:11px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); cursor:pointer; font-family:inherit; }
 .tm-card .tm-btns button:hover { border-color:var(--accent); }
 .tm-card .tm-btns button.installed { opacity:.5; cursor:default; }
