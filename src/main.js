@@ -20,7 +20,7 @@ const RES = app.isPackaged
 const PETS_DIR = path.join(RES, 'assets', 'pets');   // 三套主题头像
 const PET_DIR = path.join(RES, 'assets', 'pet');     // 托盘小图标
 const SETTINGS = path.join(app.getPath('userData'), 'settings.json');
-const APP_BUILD = 'fa4e5bf';   // 出厂代码对应的源码 commit（打包基础包时更新）
+const APP_BUILD = 'e4fa010';   // 出厂代码对应的源码 commit（打包基础包时更新）
 let updateCommit = '';         // 已热更新到的 commit（'' = 出厂版本）
 
 let petTheme = '麦小雯';
