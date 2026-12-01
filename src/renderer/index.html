@@ -376,11 +376,14 @@
 
       <div class="settings-card">
         <h3>软件更新</h3>
-        <p class="tip" id="upd-tip">检查 GitHub 上的最新版本；模型和工具按需在线下载，无需重装软件。</p>
+        <p class="tip" id="upd-tip">检查 GitHub 上的最新版本；只下载有变化的文件（增量更新），模型和工具不受影响。</p>
         <div class="setting-row">
           <button class="ghost-btn" id="btn-upd-check">检查更新</button>
           <button class="ghost-btn" id="btn-upd-apply" style="display:none">下载并安装更新</button>
           <button class="ghost-btn" id="btn-upd-restart" style="display:none">重启软件</button>
+          <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px;cursor:pointer">
+            <input type="checkbox" id="chk-upd-auto" checked> 自动检查（每 6 小时）
+          </label>
         </div>
       </div>
 

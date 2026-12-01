@@ -6,6 +6,7 @@ const { spawn } = require('child_process');
 const os = require('os');
 const https = require('https');
 const url = require('url');
+const crypto = require('crypto');
 const { scanTools, getToolsDir } = require('./scanner');
 
 let mainWindow = null;
@@ -22,6 +23,7 @@ const PET_DIR = path.join(RES, 'assets', 'pet');     // 托盘小图标
 const SETTINGS = path.join(app.getPath('userData'), 'settings.json');
 const APP_BUILD = 'e4fa010';   // 出厂代码对应的源码 commit（打包基础包时更新）
 let updateCommit = '';         // 已热更新到的 commit（'' = 出厂版本）
+let autoUpdateCheck = true;    // 定期自动检查更新（可在设置页关闭）
 
 let petTheme = '麦小雯';
 let uiTheme = 'dark';
@@ -107,6 +109,7 @@ function loadSettings() {
     }
     if (s.levelSystem && LEVEL_SYSTEMS.some(x => x.key === s.levelSystem)) levelSystemKey = s.levelSystem;
     if (typeof s.updateCommit === 'string') updateCommit = s.updateCommit;
+    if (typeof s.autoUpdateCheck === 'boolean') autoUpdateCheck = s.autoUpdateCheck;
     phys.follow = !!s.followMouse;
     if (phys.follow) phys.mode = 'follow';
   } catch (e) {}
@@ -118,7 +121,7 @@ function saveSettings() {
     switchInterval, petGrowth, petBond, clipboardHistory, noteText, dailyData,
     coins, inventory, workState, bagSlots,
     outfitFamilies: OUTFIT_FAMILIES, customNames: MODEL_NAMES, desktopGroups, desktopItemMap, drawerStyle, drawerRoot, petFps,
-    levelSystem: levelSystemKey, updateCommit
+    levelSystem: levelSystemKey, updateCommit, autoUpdateCheck
   })); } catch (e) {}
 }
 // 列出可用的 Live2D 角色（assets/live2d 下带 model3.json 的目录）
@@ -2154,6 +2157,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     loadSettings();
     cleanupOutfitsLegacy();  // 清理历史遗留：服装家族大小写重复别名 + 乱码自定义名
+    startAutoUpdateCheck();  // 定期自动检查更新（可在设置页关闭）
     migrateDrawerStore();    // 旧版桌面 .GeekHub抽屉 迁到新存储目录
     createTray();
     registerGlobalShortcut();
@@ -2618,27 +2622,64 @@ function srcRoot() {
   // 打包模式：resources/app/src ；开发模式：src 所在目录（__dirname）
   return app.isPackaged ? path.dirname(RES) : __dirname;
 }
-ipcMain.handle('updater-check', async () => {
+// 增量对比：本地文件按 git blob sha1 算法（纯字节）求指纹，与远端 tree 的 sha 比对
+// 热更新写入的文件与远端字节完全一致 → 后续 check/apply 自动跳过，实现"只更新变化的文件"
+function gitBlobSha(buf) {
+  return crypto.createHash('sha1').update('blob ' + buf.length + '\0').update(buf).digest('hex');
+}
+function diffRemoteFiles(files) {
+  const root = srcRoot();
+  return files.filter(t => {
+    try {
+      const local = path.join(root, t.path.slice(4).replace(/\//g, path.sep));
+      if (!fs.existsSync(local)) return true;                 // 本地缺失 → 需下载
+      return gitBlobSha(fs.readFileSync(local)) !== t.sha;    // 内容不一致 → 需更新
+    } catch (e) { return true; }
+  });
+}
+async function latestCommitSha() {
+  const buf = await httpsGet(`https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/commits/${HUB_BRANCH}`, 30000);
+  return JSON.parse(buf.toString('utf-8')).sha;
+}
+async function checkForUpdates() {
+  const latest = await latestCommitSha();
+  const cur = updateCommit || APP_BUILD;
+  let changed = 0, total = 0;
+  if (latest && latest !== cur) {
+    const tree = await hubTree();
+    const files = tree.filter(t => t.type === 'blob' && t.path.startsWith('src/'));
+    total = files.length;
+    changed = diffRemoteFiles(files).length;
+  }
+  return { latest, current: cur, hasUpdate: !!latest && latest !== cur, changed, total };
+}
+function notifyUpdate(r) {
   try {
-    const buf = await httpsGet(`https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/commits/${HUB_BRANCH}`, 30000);
-    const j = JSON.parse(buf.toString('utf-8'));
-    const latest = j.sha;
-    const cur = updateCommit || APP_BUILD;
-    return { latest, current: cur, hasUpdate: !!latest && latest !== cur };
-  } catch (e) { return { error: e.message }; }
+    if (r && r.hasUpdate && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('update-available', { latest: r.latest, changed: r.changed, total: r.total });
+    }
+  } catch (e) {}
+}
+ipcMain.handle('updater-check', async () => {
+  try { return await checkForUpdates(); } catch (e) { return { error: e.message }; }
 });
 ipcMain.handle('updater-apply', async () => {
   try {
     _hubTree = null;  // 强制刷新目录，避免用到 30 分钟内的旧缓存
     const tree = await hubTree();
     const files = tree.filter(t => t.type === 'blob' && t.path.startsWith('src/'));
-    if (!files.length) throw new Error('未找到代码文件');
+    const todo = diffRemoteFiles(files);   // 增量：只下载本地缺失或内容不一致的文件
+    if (!todo.length) {
+      const latest = await latestCommitSha().catch(() => null);
+      if (latest) { updateCommit = latest; saveSettings(); }
+      return { ok: true, files: 0, skipped: files.length, failed: 0, needRestart: false };
+    }
     const root = srcRoot();
     let ok = 0, fail = 0;
-    for (const t of files) {
+    for (const t of todo) {
       const rel = t.path.slice(4); // 去掉 'src/' 前缀
       const local = path.join(root, rel.replace(/\//g, path.sep));
-      const buf = await hubFetchBlob(t);
+      const buf = await hubFetchBlob(HUB_OWNER, HUB_REPO, HUB_BRANCH, t.path, t.sha);
       if (buf) {
         fs.mkdirSync(path.dirname(local), { recursive: true });
         try { if (fs.existsSync(local)) fs.unlinkSync(local); } catch (e) {}
@@ -2646,14 +2687,25 @@ ipcMain.handle('updater-apply', async () => {
         ok++;
       } else fail++;
     }
-    if (fail > files.length / 2) throw new Error(`更新不完整（成功 ${ok}/${files.length}），未写入版本标记`);
-    let latest = null;
-    try { latest = JSON.parse((await httpsGet(`https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/commits/${HUB_BRANCH}`, 30000)).toString('utf-8')).sha; } catch (e) {}
+    if (fail > todo.length / 2) throw new Error(`更新不完整（成功 ${ok}/${todo.length}），未写入版本标记`);
+    const latest = await latestCommitSha().catch(() => null);
     if (latest) { updateCommit = latest; saveSettings(); }
-    return { ok: true, files: ok, failed: fail, needRestart: true };
+    return { ok: true, files: ok, skipped: files.length - todo.length, failed: fail, needRestart: true };
   } catch (e) { return { error: e.message }; }
 });
 ipcMain.handle('updater-restart', () => { app.relaunch(); app.exit(0); });
+// 自动检查开关
+ipcMain.handle('updater-auto-get', () => autoUpdateCheck);
+ipcMain.handle('updater-auto-set', (event, v) => { autoUpdateCheck = !!v; saveSettings(); return { ok: true }; });
+// 定期自动检查：启动 1 分钟后首查，之后每 6 小时；有更新时提示（不自动下载，用户一键完成）
+function startAutoUpdateCheck() {
+  const run = async () => {
+    if (!autoUpdateCheck) return;
+    try { notifyUpdate(await checkForUpdates()); } catch (e) {}
+  };
+  setTimeout(run, 60 * 1000);
+  setInterval(run, 6 * 3600 * 1000);
+}
 
 ipcMain.handle('clip-list', () => clipboardHistory);
 ipcMain.handle('clip-copy', (event, text) => { clipboard.writeText(text); return { ok: true }; });

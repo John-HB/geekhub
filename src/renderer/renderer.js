@@ -1059,7 +1059,7 @@ $upd('btn-upd-check').onclick = async () => {
   if (r.error) { $upd('upd-tip').textContent = '检查失败：' + r.error; return; }
   if (r.hasUpdate) {
     _updLatest = r.latest;
-    $upd('upd-tip').textContent = `发现新版本（${r.latest.slice(0, 7)}），当前 ${r.current.slice(0, 7)}。更新只下载代码文件，模型与已装工具不受影响。`;
+    $upd('upd-tip').textContent = `发现新版本（${r.latest.slice(0, 7)}），${r.changed}/${r.total} 个文件有变化，只需下载这几个。模型与已装工具不受影响。`;
     updButtons('available');
   } else {
     $upd('upd-tip').textContent = `已是最新版本（${r.current.slice(0, 7)}）。`;
@@ -1068,17 +1068,38 @@ $upd('btn-upd-check').onclick = async () => {
 };
 $upd('btn-upd-apply').onclick = async () => {
   const b = $upd('btn-upd-apply');
-  b.disabled = true; b.textContent = '下载中…';
-  $upd('upd-tip').textContent = '正在从 GitHub 下载最新代码…';
+  b.disabled = true; b.textContent = '更新中…';
+  $upd('upd-tip').textContent = '正在从 GitHub 下载有变化的文件…';
   const r = await window.api.updaterApply();
   b.disabled = false;
   if (r.error) { b.textContent = '下载并安装更新'; $upd('upd-tip').textContent = '更新失败：' + r.error; return; }
   b.textContent = '下载并安装更新';
-  $upd('upd-tip').textContent = `更新完成（${r.files} 个文件）。重启软件后生效。`;
+  if (!r.needRestart && !r.files) {
+    $upd('upd-tip').textContent = '代码已与最新版一致，无需重启。';
+    updButtons('idle');
+    return;
+  }
+  $upd('upd-tip').textContent = `更新完成：${r.files} 个文件已更新${r.skipped ? `，${r.skipped} 个未变跳过` : ''}。重启软件后生效。`;
   updButtons('downloaded');
   toast('更新已下载，重启后生效');
 };
 $upd('btn-upd-restart').onclick = () => window.api.updaterRestart();
+// 自动检查开关
+(async () => {
+  try {
+    const chk = $upd('chk-upd-auto');
+    chk.checked = await window.api.updaterAutoGet();
+    chk.onchange = async () => { await window.api.updaterAutoSet(chk.checked); toast(chk.checked ? '已开启自动检查更新' : '已关闭自动检查更新'); };
+  } catch (e) {}
+})();
+// 后台自动检查发现新版本 → 轻提示（不自动下载）
+try {
+  window.api.onUpdateAvailable(r => {
+    toast(`发现新版本：${r.changed}/${r.total} 个文件有变化，设置页可一键更新`);
+    $upd('upd-tip').textContent = `发现新版本（${r.latest.slice(0, 7)}），${r.changed}/${r.total} 个文件有变化，只需下载这几个。`;
+    updButtons('available');
+  });
+} catch (e) {}
 
 // 打开选择器/分组窗口后刷新
 window.addEventListener('focus', () => { if (!document.getElementById('page-pet').classList.contains('page-hidden')) refreshGrowth(); });
