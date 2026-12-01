@@ -1045,6 +1045,7 @@ function renderToolMarket() {
       <div class="tm-btns">
         <button data-act="preview" data-c="${t.category}" data-d="${t.dir}">预览</button>
         <button data-act="install" data-c="${t.category}" data-d="${t.dir}" data-e="${t.exe || ''}" class="${has ? 'installed' : ''}">${has ? '已安装' : '安装'}</button>
+        ${has ? `<button data-act="uninstall" data-c="${t.category}" data-d="${t.dir}" class="danger">卸载</button>` : ''}
       </div></div>`;
   }).join('');
   [...box.querySelectorAll('button')].forEach(b => b.onclick = async () => {
@@ -1064,6 +1065,23 @@ function renderToolMarket() {
       b.textContent = '已安装'; b.classList.add('installed');
       _toolData.installed.push(c + '/' + d);
       toast(`已安装：${d}（${r.files} 个文件）`);
+      renderToolMarket();
+    } else if (act === 'uninstall') {
+      // 两步确认防误触
+      if (b.dataset.confirm !== '1') {
+        b.dataset.confirm = '1';
+        b.textContent = '确认卸载？';
+        setTimeout(() => { if (b.isConnected && b.dataset.confirm === '1') { b.dataset.confirm = ''; b.textContent = '卸载'; } }, 4000);
+        return;
+      }
+      b.textContent = '卸载中…'; b.disabled = true;
+      const r = await window.api.toolmarketUninstall({ category: c, dir: d });
+      b.disabled = false;
+      if (r.error) { b.textContent = '卸载'; b.dataset.confirm = ''; return toast('卸载失败：' + r.error); }
+      const i = _toolData.installed.indexOf(c + '/' + d);
+      if (i >= 0) _toolData.installed.splice(i, 1);
+      toast(`已卸载：${d}`);
+      renderToolMarket();
     }
   });
 }

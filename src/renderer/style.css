@@ -413,7 +413,6 @@ body {
 .market-item .nm { flex:1; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .market-item .ghost-btn { padding:5px 10px; font-size:11px; white-space:nowrap; }
 .market-item.owned { opacity:.6; }
-
 /* 工具市场 */
 .tm-card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px; display:flex; flex-direction:column; gap:6px; }
 .tm-card .tm-hd { display:flex; align-items:center; gap:8px; }
@@ -425,6 +424,8 @@ body {
 .tm-card .tm-btns button { flex:1; padding:5px 8px; font-size:11px; border:1px solid var(--border); border-radius:7px; background:var(--bg); color:var(--text); cursor:pointer; font-family:inherit; }
 .tm-card .tm-btns button:hover { border-color:var(--accent); }
 .tm-card .tm-btns button.installed { opacity:.5; cursor:default; }
+.tm-card .tm-btns button.danger { color:#e5645f; }
+.tm-card .tm-btns button.danger:hover { border-color:#e5645f; }
 .tm-empty { grid-column:1/-1; text-align:center; padding:50px; color:var(--muted); }
 
 /* ===== 每日签到与任务 ===== */
