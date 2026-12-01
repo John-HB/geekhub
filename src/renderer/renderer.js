@@ -1122,7 +1122,7 @@ function renderToolMarket() {
     const key = t.category + '/' + t.dir;
     const has = installed.has(key);
     return `<div class="tm-card">
-      <div class="tm-hd"><span class="tm-ico">🧰</span><span class="tm-name" title="${t.name}">${t.name}</span><span class="tm-cat">${t.category}</span></div>
+      <div class="tm-hd"><span class="tm-ico">${t.icon || '🧰'}</span><span class="tm-name" title="${t.name}">${t.name}</span><span class="tm-cat">${t.category}</span></div>
       <div class="tm-desc">${t.description || '暂无说明'}</div>
       <div class="tm-btns">
         <button data-act="preview" data-c="${t.category}" data-d="${t.dir}">预览</button>
