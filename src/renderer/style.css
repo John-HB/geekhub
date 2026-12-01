@@ -426,6 +426,8 @@ body {
 .tm-card .tm-btns button.installed { opacity:.5; cursor:default; }
 .tm-card .tm-btns button.danger { color:#e5645f; }
 .tm-card .tm-btns button.danger:hover { border-color:#e5645f; }
+.ghost-btn.danger { color:#e5645f; }
+.ghost-btn.danger:hover { border-color:#e5645f; }
 .tm-empty { grid-column:1/-1; text-align:center; padding:50px; color:var(--muted); }
 .market-group-hd { width:100%; margin:10px 0 4px; padding:4px 6px; font-size:12px; font-weight:600; color:var(--accent); border-bottom:1px solid var(--border); }
 .mk-size { font-size:10px; color:var(--muted); margin-left:4px; }

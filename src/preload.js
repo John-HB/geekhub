@@ -72,6 +72,7 @@ contextBridge.exposeInMainWorld('api', {
   toolmarketPreview: (args) => ipcRenderer.invoke('toolmarket-preview', args),
   toolmarketInstall: (args) => ipcRenderer.invoke('toolmarket-install', args),
   toolmarketUninstall: (args) => ipcRenderer.invoke('toolmarket-uninstall', args),
+  toolUninstall: (id) => ipcRenderer.invoke('tool-uninstall', id),
   updaterCheck: () => ipcRenderer.invoke('updater-check'),
   updaterApply: () => ipcRenderer.invoke('updater-apply'),
   updaterRestart: () => ipcRenderer.invoke('updater-restart'),

@@ -7,6 +7,13 @@
 import os, sys, json, shutil, colorsys
 from PIL import Image
 
+# Windows 管道输出默认 GBK，Node 按 UTF-8 解会乱码：强制 UTF-8
+try:
+    sys.stdout.reconfigure(encoding='utf-8')
+except Exception:
+    pass
+
+
 BASE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(BASE, 'src', 'renderer', 'assets', 'live2d')
 
@@ -94,9 +101,15 @@ def dye_model(model_name, schemes=None):
 
 if __name__ == '__main__':
     if len(sys.argv) < 2:
-        print("用法: python dye_model.py <模型目录名> [方案JSON]")
+        print("用法: python dye_model.py <模型目录名> [方案JSON|-]  （'-' 表示从 stdin 读方案JSON）")
         sys.exit(1)
     model = sys.argv[1]
-    schemes = json.loads(sys.argv[2]) if len(sys.argv) > 2 else None
+    schemes = None
+    if len(sys.argv) > 2 and sys.argv[2] == '-':
+        # 从 stdin 读方案 JSON（UTF-8，规避 Windows 命令行参数编码问题）
+        schemes = json.loads(sys.stdin.buffer.read().decode('utf-8'))
+    elif len(sys.argv) > 2:
+        schemes = json.loads(sys.argv[2])
     r = dye_model(model, schemes)
-    print(json.dumps(r, ensure_ascii=False, indent=2))
+    # ensure_ascii=True：输出纯 ASCII（\uXXXX 转义），彻底规避跨进程编码问题
+    print(json.dumps(r, ensure_ascii=True))

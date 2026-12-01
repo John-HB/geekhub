@@ -2153,6 +2153,7 @@ if (!app.requestSingleInstanceLock()) {
   if (process.env.GEEKHUB_PICKER === '1') { app.whenReady().then(() => setTimeout(openPicker, 3000)); }
   app.whenReady().then(() => {
     loadSettings();
+    cleanupOutfitsLegacy();  // 清理历史遗留：服装家族大小写重复别名 + 乱码自定义名
     migrateDrawerStore();    // 旧版桌面 .GeekHub抽屉 迁到新存储目录
     createTray();
     registerGlobalShortcut();
@@ -2210,6 +2211,23 @@ ipcMain.handle('launch-by-id', (event, id) => {
 });
 ipcMain.on('hide-search', () => { if (searchWindow && !searchWindow.isDestroyed()) searchWindow.hide(); });
 ipcMain.handle('launch', (event, tool) => launchTool(tool));
+// 卸载本地工具：删除 tools/<分类>/<工具>/ 整个目录（带路径校验，只允许删 tools 根内的目录）
+ipcMain.handle('tool-uninstall', (event, id) => {
+  try {
+    if (!_toolCache) _toolCache = scanTools(getToolsDir());
+    const tool = _toolCache.categories.flatMap(c => c.tools).find(t => t.id === id);
+    if (!tool || !tool.dir) return { ok: false, error: '找不到工具' };
+    const root = path.resolve(getToolsDir());
+    const dir = path.resolve(tool.dir);
+    if (dir === root || !dir.toLowerCase().startsWith(root.toLowerCase() + path.sep)) {
+      return { ok: false, error: '路径异常，已阻止删除' };
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+    _toolCache = null;   // 强制下次重新扫描
+    try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('tools-changed'); } catch (e) {}
+    return { ok: true };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
 ipcMain.handle('open-folder', (event, dir) => { shell.openPath(dir); return { ok: true }; });
 
 ipcMain.on('window-min', () => {
@@ -2352,56 +2370,84 @@ ipcMain.handle('live2d-models', () => live2dModels().map(n => ({ name: n, displa
 ipcMain.handle('model-display-name', (event, n) => modelDisplayName(n));
 ipcMain.on('group-close', () => { if (autoSwitchWindow) autoSwitchWindow.close(); });
 // 通用染色换装：给当前模型自动生成多套配色衣服
-ipcMain.handle('dye-variants', async (event, args) => {
-  const model = (args && args.model) || live2dModel;
-  const schemes = args && args.schemes ? args.schemes : null;
-  const script = path.join(__dirname, '..', 'dye_model.py');
-  // 打包版脚本位置：resources/app/dye_model.py，源码版：GeekHub/dye_model.py
-  const candidates = [script, path.join(__dirname, 'dye_model.py')];
-  let pyScript = candidates.find(p => fs.existsSync(p));
-  if (!pyScript) return { ok:false, error:'找不到染色脚本' };
-  const arg = schemes ? JSON.stringify(schemes) : '';
+function runDyeScript(model, schemes) {
   return new Promise(resolve => {
     const { execFile } = require('child_process');
-    execFile('python', arg ? [pyScript, model, arg] : [pyScript, model], { cwd: path.dirname(pyScript), maxBuffer: 10*1024*1024 }, (err, stdout, stderr) => {
-      if (err) return resolve({ ok:false, error: stderr.slice(0,200) || err.message });
+    const script = path.join(__dirname, '..', 'dye_model.py');
+    const candidates = [script, path.join(__dirname, 'dye_model.py')];
+    const pyScript = candidates.find(p => fs.existsSync(p));
+    if (!pyScript) return resolve({ ok:false, error:'找不到染色脚本' });
+    // 方案 JSON 经 stdin 传入（UTF-8），规避 Windows 命令行参数编码问题；无方案时用脚本内置默认
+    const hasSchemes = Array.isArray(schemes) && schemes.length > 0;
+    const child = execFile('python', hasSchemes ? [pyScript, model, '-'] : [pyScript, model], { cwd: path.dirname(pyScript), maxBuffer: 10*1024*1024 }, (err, stdout, stderr) => {
+      if (err) return resolve({ ok:false, error: (stderr || '').slice(0,200) || err.message });
       try {
-        const jsonStart = stdout.indexOf('{');
-        const r = JSON.parse(stdout.slice(jsonStart));
-        if (r.ok) {
-          // 加入服装家族
-          const fam = OUTFIT_FAMILIES[model] || [model];
-          r.variants.forEach(v => { if (!fam.includes(v.alias)) fam.push(v.alias); });
-          OUTFIT_FAMILIES[model] = fam;
-          MODEL_NAMES[r.variants[0]?.alias] = r.variants[0]?.name;
-          r.variants.forEach(v => { MODEL_NAMES[v.alias] = v.name; });
-          saveSettings();
-        }
+        const r = JSON.parse(stdout.slice(stdout.indexOf('{')));
         resolve(r);
       } catch (e) { resolve({ ok:false, error:'解析结果失败' }); }
     });
+    if (hasSchemes) { try { child.stdin.write(Buffer.from(JSON.stringify(schemes), 'utf-8')); child.stdin.end(); } catch (e) {} }
   });
+}
+// 名称有效性：剔除跨进程编码损坏的名字（含替换符/黑菱形等）
+function saneName(s) {
+  return typeof s === 'string' && s.length > 0 && !/[\uFFFD\u25C6]/.test(s) && !/\u0000/.test(s);
+}
+// 历史遗留清理：服装家族里大小写重复的别名（Windows 目录不区分大小写）+ 乱码自定义名
+function cleanupOutfitsLegacy() {
+  try {
+    let changed = false;
+    for (const k of Object.keys(OUTFIT_FAMILIES)) {
+      const fam = OUTFIT_FAMILIES[k];
+      const seen = new Set();
+      const out = [];
+      for (const a of fam) {
+        const key = a.toLowerCase();
+        if (seen.has(key)) { changed = true; continue; }
+        seen.add(key); out.push(a);
+      }
+      if (out.length !== fam.length) OUTFIT_FAMILIES[k] = out;
+    }
+    for (const k of Object.keys(MODEL_NAMES)) {
+      if (!saneName(MODEL_NAMES[k])) { delete MODEL_NAMES[k]; changed = true; }
+    }
+    if (changed) saveSettings();
+  } catch (e) {}
+}
+ipcMain.handle('dye-variants', async (event, args) => {
+  const model = (args && args.model) || live2dModel;
+  const schemes = args && args.schemes ? args.schemes : null;
+  const r = await runDyeScript(model, schemes);
+  if (r.ok) {
+    // 加入服装家族：大小写不敏感去重（Windows 目录名不区分大小写，避免同目录显示两张卡）
+    const fam = OUTFIT_FAMILIES[model] || [model];
+    const seen = new Set(fam.map(x => x.toLowerCase()));
+    r.variants.forEach(v => {
+      if (!seen.has(v.alias.toLowerCase())) { fam.push(v.alias); seen.add(v.alias.toLowerCase()); }
+      if (saneName(v.name)) MODEL_NAMES[v.alias] = v.name;
+    });
+    OUTFIT_FAMILIES[model] = fam;
+    saveSettings();
+  }
+  return r;
 });
 // 自定义单套染色（用户指定色相）
 ipcMain.handle('dye-custom', async (event, args) => {
   const { model, hue, sat, val, name } = args || {};
-  return new Promise(resolve => {
-    const { execFile } = require('child_process');
-    const script = path.join(__dirname, '..', 'dye_model.py');
-    const cands=[script,path.join(__dirname,'dye_model.py')];
-    const pyScript=cands.find(p=>fs.existsSync(p));
-    if(!pyScript) return resolve({ok:false,error:'找不到染色脚本'});
-    const schemes=[{suffix:'custom'+Date.now().toString().slice(-4),name:name||'自定义',hue:hue||0.5,sat:sat||0.6,val:val||0.7}];
-    execFile('python',[pyScript,model||live2dModel,JSON.stringify(schemes)],{cwd:path.dirname(pyScript),maxBuffer:10*1024*1024},(err,stdout,stderr)=>{
-      if(err)return resolve({ok:false,error:stderr.slice(0,200)});
-      try{const r=JSON.parse(stdout.slice(stdout.indexOf('{')));
-        if(r.ok){const m=model||live2dModel;const fam=OUTFIT_FAMILIES[m]||[m];
-          r.variants.forEach(v=>{if(!fam.includes(v.alias))fam.push(v.alias);MODEL_NAMES[v.alias]=v.name});
-          OUTFIT_FAMILIES[m]=fam;}
-        resolve(r);
-      }catch(e){resolve({ok:false,error:'解析失败'})}
+  const m = model || live2dModel;
+  const schemes = [{ suffix: 'custom' + Date.now().toString().slice(-4), name: name || '自定义', hue: hue || 0.5, sat: sat || 0.6, val: val || 0.7 }];
+  const r = await runDyeScript(m, schemes);
+  if (r.ok) {
+    const fam = OUTFIT_FAMILIES[m] || [m];
+    const seen = new Set(fam.map(x => x.toLowerCase()));
+    r.variants.forEach(v => {
+      if (!seen.has(v.alias.toLowerCase())) { fam.push(v.alias); seen.add(v.alias.toLowerCase()); }
+      if (saneName(v.name)) MODEL_NAMES[v.alias] = v.name;
     });
-  });
+    OUTFIT_FAMILIES[m] = fam;
+    saveSettings();
+  }
+  return r;
 });
 ipcMain.handle('outfit-list', () => availableOutfits(live2dModel));
 ipcMain.handle('outfit-switch', (event, name) => switchOutfit(name));

@@ -188,6 +188,26 @@ $('#btn-refresh').onclick = refresh;
 $('#detail-close').onclick = () => { $('#detail').classList.add('hidden'); selectedTool = null; renderGrid(); };
 $('#btn-launch').onclick = launch;
 $('#btn-open-dir').onclick = () => { if (selectedTool) window.api.openFolder(selectedTool.dir); };
+// 卸载本地工具：两步确认防误触，删除 tools/<分类>/<工具>/ 整个目录
+const _ub = $('#btn-uninstall-tool');
+_ub.onclick = async () => {
+  if (!selectedTool) return;
+  if (_ub.dataset.confirm !== '1') {
+    _ub.dataset.confirm = '1';
+    _ub.textContent = '确认卸载？';
+    setTimeout(() => { if (_ub.isConnected) { _ub.dataset.confirm = ''; _ub.textContent = '🗑 卸载'; } }, 4000);
+    return;
+  }
+  _ub.dataset.confirm = '';
+  _ub.disabled = true; _ub.textContent = '卸载中…';
+  const r = await window.api.toolUninstall(selectedTool.id);
+  _ub.disabled = false; _ub.textContent = '🗑 卸载';
+  if (!r.ok) return toast('卸载失败：' + r.error, true);
+  toast(`已卸载 ${selectedTool.name}`);
+  $('#detail').classList.add('hidden');
+  selectedTool = null;
+  refresh();
+};
 $('#btn-min').onclick = () => window.api.min();
 $('#btn-max').onclick = () => window.api.max();
 $('#btn-hide').onclick = () => window.api.hideToBall();
