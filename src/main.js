@@ -20,6 +20,8 @@ const RES = app.isPackaged
 const PETS_DIR = path.join(RES, 'assets', 'pets');   // 三套主题头像
 const PET_DIR = path.join(RES, 'assets', 'pet');     // 托盘小图标
 const SETTINGS = path.join(app.getPath('userData'), 'settings.json');
+const APP_BUILD = 'fa4e5bf';   // 出厂代码对应的源码 commit（打包基础包时更新）
+let updateCommit = '';         // 已热更新到的 commit（'' = 出厂版本）
 
 let petTheme = '麦小雯';
 let uiTheme = 'dark';
@@ -104,6 +106,7 @@ function loadSettings() {
       }
     }
     if (s.levelSystem && LEVEL_SYSTEMS.some(x => x.key === s.levelSystem)) levelSystemKey = s.levelSystem;
+    if (typeof s.updateCommit === 'string') updateCommit = s.updateCommit;
     phys.follow = !!s.followMouse;
     if (phys.follow) phys.mode = 'follow';
   } catch (e) {}
@@ -115,7 +118,7 @@ function saveSettings() {
     switchInterval, petGrowth, petBond, clipboardHistory, noteText, dailyData,
     coins, inventory, workState, bagSlots,
     outfitFamilies: OUTFIT_FAMILIES, customNames: MODEL_NAMES, desktopGroups, desktopItemMap, drawerStyle, drawerRoot, petFps,
-    levelSystem: levelSystemKey
+    levelSystem: levelSystemKey, updateCommit
   })); } catch (e) {}
 }
 // 列出可用的 Live2D 角色（assets/live2d 下带 model3.json 的目录）
@@ -1012,6 +1015,7 @@ function noteSwitch() { _taskProgress.switch = (_taskProgress.switch || 0) + 1; 
 
 // ===== 模型市场：在线浏览与下载角色 =====
 const MODEL_SOURCES = [
+  { key: 'hub', name: 'GeekHub 精选库', path: '', prefix: '' },
   { key: 'noah', name: '诺亚幻想', path: '诺亚幻想', prefix: 'noah_' },
   { key: 'azur', name: '碧蓝航线', path: '碧蓝航线 Azue Lane/Azue Lane(JP)', prefix: 'azur_' }
 ];
@@ -1037,8 +1041,72 @@ function httpsGet(target, timeout) {
     req.on('error', reject);
   });
 }
+// ===== 自有精选模型库（公开仓库 John-HB/geekhub 的 models/ 分区） =====
+const HUB_OWNER = 'John-HB', HUB_REPO = 'geekhub', HUB_BRANCH = 'main';
+let _hubTree = null, _hubTreeTs = 0;
+async function hubTree() {
+  if (_hubTree && Date.now() - _hubTreeTs < 1800000) return _hubTree;
+  const buf = await httpsGet(`https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/git/trees/${HUB_BRANCH}?recursive=1`, 60000);
+  const j = JSON.parse(buf.toString('utf-8'));
+  if (!j.tree) throw new Error(j.message || '仓库目录读取失败');
+  _hubTree = j.tree; _hubTreeTs = Date.now();
+  return _hubTree;
+}
+function hubModelDirs() {
+  const blobs = hubTree().filter(t => t.type === 'blob' && t.path.startsWith('models/'));
+  const byDir = {};
+  for (const t of blobs) {
+    const dir = t.path.split('/')[1];
+    if (!dir || dir.startsWith('.')) continue;
+    (byDir[dir] = byDir[dir] || []).push(t);
+  }
+  return byDir;
+}
+// 单文件多通道下载：raw → jsDelivr CDN → API blob（按 sha），任一成功即可
+async function hubFetchBlob(t) {
+  const enc = encodeURI(t.path);
+  for (const u of [
+    `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/` + enc,
+    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/` + enc
+  ]) { try { return await httpsGet(u, 90000); } catch (e) {} }
+  try {
+    const b = JSON.parse((await httpsGet(`https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/git/blobs/` + t.sha, 180000)).toString('utf-8'));
+    if (b.content) return Buffer.from(b.content.replace(/\s/g, ''), 'base64');
+  } catch (e) {}
+  return null;
+}
+async function downloadHubModel(dirName, alias, progressCb) {
+  const blobs = hubModelDirs()[dirName];
+  if (!blobs) throw new Error('模型不存在或仓库目录读取失败');
+  const dst = path.join(RES, 'assets', 'live2d', alias);
+  fs.mkdirSync(dst, { recursive: true });
+  const base = 'models/' + dirName + '/';
+  let done = 0, failed = 0;
+  for (const t of blobs) {
+    const rel = t.path.slice(base.length);
+    const local = path.join(dst, rel.replace(/\//g, path.sep));
+    if (!(fs.existsSync(local) && fs.statSync(local).size > 0)) {
+      const buf = await hubFetchBlob(t);
+      if (buf) { fs.mkdirSync(path.dirname(local), { recursive: true }); fs.writeFileSync(local, buf); }
+      else failed++;
+    }
+    done++;
+    if (progressCb) progressCb(done / blobs.length);
+  }
+  if (failed > blobs.length / 2) throw new Error('下载不完整，请稍后重试（失败 ' + failed + ' 个文件）');
+  return { alias, files: blobs.length, missing: failed };
+}
 async function marketList(sourceKey) {
   const src = MODEL_SOURCES.find(s => s.key === sourceKey) || MODEL_SOURCES[0];
+  if (src.key === 'hub') {
+    try {
+      const byDir = hubModelDirs();
+      return Object.keys(byDir)
+        .filter(d => byDir[d].some(t => t.path.endsWith('.model3.json') || t.path.endsWith('.model.json')))
+        .sort()
+        .map(d => ({ name: modelDisplayName(d), alias: d, key: 'hub' }));
+    } catch (e) { return { error: e.message }; }
+  }
   try {
     const buf = await httpsGet(GH_API + encodeURI(src.path), 30000);
     const items = JSON.parse(buf.toString('utf-8'));
@@ -1065,6 +1133,7 @@ function refsFromJson(j) {
 }
 async function downloadModel(sourceKey, dirName, alias, progressCb) {
   const src = MODEL_SOURCES.find(s => s.key === sourceKey) || MODEL_SOURCES[0];
+  if (src.key === 'hub') return downloadHubModel(dirName, alias, progressCb);
   const base = src.path + '/' + dirName + '/';
   const dst = path.join(RES, 'assets', 'live2d', alias);
   // 找 json
@@ -2466,6 +2535,48 @@ ipcMain.handle('toolmarket-uninstall', async (event, args) => {
     return { ok: true };
   } catch (e) { return { error: e.message }; }
 });
+// ===== 代码热更新：从公开源码仓库拉最新 src/ 代码，重启后生效 =====
+function srcRoot() {
+  // 打包模式：resources/app/src ；开发模式：src 所在目录（__dirname）
+  return app.isPackaged ? path.dirname(RES) : __dirname;
+}
+ipcMain.handle('updater-check', async () => {
+  try {
+    const buf = await httpsGet(`https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/commits/${HUB_BRANCH}`, 30000);
+    const j = JSON.parse(buf.toString('utf-8'));
+    const latest = j.sha;
+    const cur = updateCommit || APP_BUILD;
+    return { latest, current: cur, hasUpdate: !!latest && latest !== cur };
+  } catch (e) { return { error: e.message }; }
+});
+ipcMain.handle('updater-apply', async () => {
+  try {
+    _hubTree = null;  // 强制刷新目录，避免用到 30 分钟内的旧缓存
+    const tree = await hubTree();
+    const files = tree.filter(t => t.type === 'blob' && t.path.startsWith('src/'));
+    if (!files.length) throw new Error('未找到代码文件');
+    const root = srcRoot();
+    let ok = 0, fail = 0;
+    for (const t of files) {
+      const rel = t.path.slice(4); // 去掉 'src/' 前缀
+      const local = path.join(root, rel.replace(/\//g, path.sep));
+      const buf = await hubFetchBlob(t);
+      if (buf) {
+        fs.mkdirSync(path.dirname(local), { recursive: true });
+        try { if (fs.existsSync(local)) fs.unlinkSync(local); } catch (e) {}
+        fs.writeFileSync(local, buf);
+        ok++;
+      } else fail++;
+    }
+    if (fail > files.length / 2) throw new Error(`更新不完整（成功 ${ok}/${files.length}），未写入版本标记`);
+    let latest = null;
+    try { latest = JSON.parse((await httpsGet(`https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/commits/${HUB_BRANCH}`, 30000)).toString('utf-8')).sha; } catch (e) {}
+    if (latest) { updateCommit = latest; saveSettings(); }
+    return { ok: true, files: ok, failed: fail, needRestart: true };
+  } catch (e) { return { error: e.message }; }
+});
+ipcMain.handle('updater-restart', () => { app.relaunch(); app.exit(0); });
+
 ipcMain.handle('clip-list', () => clipboardHistory);
 ipcMain.handle('clip-copy', (event, text) => { clipboard.writeText(text); return { ok: true }; });
 ipcMain.handle('clip-clear', () => { clipboardHistory = []; saveSettings(); return { ok: true }; });

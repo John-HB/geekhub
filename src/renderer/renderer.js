@@ -998,6 +998,44 @@ document.querySelectorAll('#fps-row [data-fps]').forEach(b => b.onclick = async 
 });
 refreshFpsRow();
 
+// ===== 软件更新（代码热更新） =====
+let _updLatest = null;
+const $upd = id => document.getElementById(id);
+function updButtons(state) {
+  // state: idle | available | downloaded
+  $upd('btn-upd-apply').style.display = state === 'available' ? '' : 'none';
+  $upd('btn-upd-restart').style.display = state === 'downloaded' ? '' : 'none';
+}
+$upd('btn-upd-check').onclick = async () => {
+  const b = $upd('btn-upd-check');
+  b.textContent = '检查中…'; b.disabled = true;
+  $upd('upd-tip').textContent = '正在连接 GitHub…';
+  const r = await window.api.updaterCheck();
+  b.textContent = '检查更新'; b.disabled = false;
+  if (r.error) { $upd('upd-tip').textContent = '检查失败：' + r.error; return; }
+  if (r.hasUpdate) {
+    _updLatest = r.latest;
+    $upd('upd-tip').textContent = `发现新版本（${r.latest.slice(0, 7)}），当前 ${r.current.slice(0, 7)}。更新只下载代码文件，模型与已装工具不受影响。`;
+    updButtons('available');
+  } else {
+    $upd('upd-tip').textContent = `已是最新版本（${r.current.slice(0, 7)}）。`;
+    updButtons('idle');
+  }
+};
+$upd('btn-upd-apply').onclick = async () => {
+  const b = $upd('btn-upd-apply');
+  b.disabled = true; b.textContent = '下载中…';
+  $upd('upd-tip').textContent = '正在从 GitHub 下载最新代码…';
+  const r = await window.api.updaterApply();
+  b.disabled = false;
+  if (r.error) { b.textContent = '下载并安装更新'; $upd('upd-tip').textContent = '更新失败：' + r.error; return; }
+  b.textContent = '下载并安装更新';
+  $upd('upd-tip').textContent = `更新完成（${r.files} 个文件）。重启软件后生效。`;
+  updButtons('downloaded');
+  toast('更新已下载，重启后生效');
+};
+$upd('btn-upd-restart').onclick = () => window.api.updaterRestart();
+
 // 打开选择器/分组窗口后刷新
 window.addEventListener('focus', () => { if (!document.getElementById('page-pet').classList.contains('page-hidden')) refreshGrowth(); });
 setInterval(() => {
