@@ -1043,6 +1043,48 @@ function httpsGet(target, timeout) {
 }
 // ===== 自有精选模型库（公开仓库 John-HB/geekhub 的 models/ 分区） =====
 const HUB_OWNER = 'John-HB', HUB_REPO = 'geekhub', HUB_BRANCH = 'main';
+// 三通道取文件：raw → jsDelivr CDN → GitHub API blob(按 sha)，任一成功即可
+// （api.github.com 匿名限流 60 次/小时，仅作最后兜底；列表/下载主力走 raw 与 CDN）
+async function hubFetchBlob(owner, repo, branch, filePath, sha) {
+  const enc = encodeURI(filePath);
+  for (const u of [
+    `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/` + enc,
+    `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${branch}/` + enc
+  ]) { try { return await httpsGet(u, 90000); } catch (e) {} }
+  if (sha) {
+    try {
+      const b = JSON.parse((await httpsGet(`https://api.github.com/repos/${owner}/${repo}/git/blobs/` + sha, 180000)).toString('utf-8'));
+      if (b.content) return Buffer.from(b.content.replace(/\s/g, ''), 'base64');
+    } catch (e) {}
+  }
+  return null;
+}
+// 模型分类清单（models-catalog.json，由打包脚本从 git 树生成，带分类/中文名/文件 sha）
+let _hubCatalog = null, _hubCatalogTs = 0;
+async function hubCatalog() {
+  if (_hubCatalog && Date.now() - _hubCatalogTs < 1800000) return _hubCatalog;
+  const enc = encodeURI('models-catalog.json');
+  let buf = null;
+  for (const u of [
+    `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/` + enc,
+    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/` + enc
+  ]) {
+    try { buf = await httpsGet(u, 60000); if (buf) break; } catch (e) {}
+  }
+  if (!buf) {
+    // 兜底：API 单文件
+    try {
+      const j = JSON.parse((await httpsGet(`https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/contents/models-catalog.json`, 60000)).toString('utf-8'));
+      if (j.content) buf = Buffer.from(j.content.replace(/\s/g, ''), 'base64');
+    } catch (e) {}
+  }
+  if (!buf) throw new Error('模型清单获取失败（raw/CDN/API 均不可用）');
+  const j = JSON.parse(buf.toString('utf-8'));
+  if (!j || !j.models) throw new Error('模型清单格式异常');
+  _hubCatalog = j; _hubCatalogTs = Date.now();
+  return j;
+}
+// 兜底：git tree（当 catalog 不可用时按目录结构下载）
 let _hubTree = null, _hubTreeTs = 0;
 async function hubTree() {
   if (_hubTree && Date.now() - _hubTreeTs < 1800000) return _hubTree;
@@ -1052,59 +1094,49 @@ async function hubTree() {
   _hubTree = j.tree; _hubTreeTs = Date.now();
   return _hubTree;
 }
-function hubModelDirs() {
-  const blobs = hubTree().filter(t => t.type === 'blob' && t.path.startsWith('models/'));
-  const byDir = {};
-  for (const t of blobs) {
-    const dir = t.path.split('/')[1];
-    if (!dir || dir.startsWith('.')) continue;
-    (byDir[dir] = byDir[dir] || []).push(t);
-  }
-  return byDir;
-}
-// 单文件多通道下载：raw → jsDelivr CDN → API blob（按 sha），任一成功即可
-async function hubFetchBlob(t) {
-  const enc = encodeURI(t.path);
-  for (const u of [
-    `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/` + enc,
-    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/` + enc
-  ]) { try { return await httpsGet(u, 90000); } catch (e) {} }
-  try {
-    const b = JSON.parse((await httpsGet(`https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/git/blobs/` + t.sha, 180000)).toString('utf-8'));
-    if (b.content) return Buffer.from(b.content.replace(/\s/g, ''), 'base64');
-  } catch (e) {}
-  return null;
-}
 async function downloadHubModel(dirName, alias, progressCb) {
-  const blobs = hubModelDirs()[dirName];
-  if (!blobs) throw new Error('模型不存在或仓库目录读取失败');
+  let files = null;
+  // 优先：catalog（免 API 限流）
+  try {
+    const cat = await hubCatalog();
+    for (const list of Object.values(cat.models)) {
+      const hit = list.find(m => m.dir === dirName);
+      if (hit) { files = hit.files.map(f => ({ rel: f[0], sha: f[1] })); break; }
+    }
+  } catch (e) {}
+  // 兜底：git tree
+  if (!files) {
+    const blobs = hubTree().filter(t => t.type === 'blob' && t.path.startsWith('models/' + dirName + '/'));
+    if (!blobs.length) throw new Error('模型不存在或仓库目录读取失败');
+    files = blobs.map(t => ({ rel: t.path.slice(('models/' + dirName + '/').length), sha: t.sha }));
+  }
   const dst = path.join(RES, 'assets', 'live2d', alias);
   fs.mkdirSync(dst, { recursive: true });
-  const base = 'models/' + dirName + '/';
   let done = 0, failed = 0;
-  for (const t of blobs) {
-    const rel = t.path.slice(base.length);
-    const local = path.join(dst, rel.replace(/\//g, path.sep));
+  for (const f of files) {
+    const local = path.join(dst, f.rel.replace(/\//g, path.sep));
     if (!(fs.existsSync(local) && fs.statSync(local).size > 0)) {
-      const buf = await hubFetchBlob(t);
+      const buf = await hubFetchBlob(HUB_OWNER, HUB_REPO, HUB_BRANCH, 'models/' + dirName + '/' + f.rel, f.sha);
       if (buf) { fs.mkdirSync(path.dirname(local), { recursive: true }); fs.writeFileSync(local, buf); }
       else failed++;
     }
     done++;
-    if (progressCb) progressCb(done / blobs.length);
+    if (progressCb) progressCb(done / files.length);
   }
-  if (failed > blobs.length / 2) throw new Error('下载不完整，请稍后重试（失败 ' + failed + ' 个文件）');
-  return { alias, files: blobs.length, missing: failed };
+  if (failed > files.length / 2) throw new Error('下载不完整，请稍后重试（失败 ' + failed + ' 个文件）');
+  return { alias, files: files.length, missing: failed };
 }
 async function marketList(sourceKey) {
   const src = MODEL_SOURCES.find(s => s.key === sourceKey) || MODEL_SOURCES[0];
   if (src.key === 'hub') {
     try {
-      const byDir = hubModelDirs();
-      return Object.keys(byDir)
-        .filter(d => byDir[d].some(t => t.path.endsWith('.model3.json') || t.path.endsWith('.model.json')))
-        .sort()
-        .map(d => ({ name: modelDisplayName(d), alias: d, key: 'hub' }));
+      const cat = await hubCatalog();
+      const items = [];
+      for (const c of cat.categories || Object.keys(cat.models)) {
+        for (const m of (cat.models[c] || [])) items.push({ name: m.name, alias: m.dir, key: 'hub', cat: c, sizeMB: m.sizeMB });
+      }
+      if (!items.length) throw new Error('清单为空');
+      return items;
     } catch (e) { return { error: e.message }; }
   }
   try {

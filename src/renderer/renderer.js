@@ -639,25 +639,42 @@ async function loadMarketList(src) {
   const [r, owned] = await Promise.all([window.api.marketList(src), window.api.marketOwned()]);
   if (r && r.error) { box.innerHTML = `<div class="tip">加载失败：${r.error}（可能是网络或 API 限流，稍后再试）</div>`; return; }
   box.innerHTML = '';
-  r.forEach(item => {
-    const has = owned.includes(item.alias);
-    const el = document.createElement('div');
-    el.className = 'market-item' + (has ? ' owned' : '');
-    el.innerHTML = `<span class="nm" title="${item.name}">${item.name}${has ? '<span class="owned-tag">✓ 已下载</span>' : ''}</span>`;
-    const b = document.createElement('button');
-    b.className = 'ghost-btn';
-    if (has) { b.textContent = '已下载'; b.disabled = true; }
-    else {
-      b.textContent = '下载';
-      b.onclick = async () => {
-        b.disabled = true; b.textContent = '下载中…';
-        const res = await window.api.marketDownload({ source: item.key, name: item.name, alias: item.alias });
-        if (res.error) { b.textContent = '失败'; b.disabled = false; toast('下载失败：' + res.error, true); }
-        else { b.textContent = '✓ 已下载'; el.classList.add('owned'); toast(`已下载 ${item.name}`); }
-      };
+  // 按 cat 分组渲染（hub 源带分类；其他源无 cat 时保持平铺）
+  const groups = [];
+  if (r.some(it => it.cat)) {
+    for (const it of r) {
+      let g = groups.find(x => x.cat === it.cat);
+      if (!g) { g = { cat: it.cat, items: [] }; groups.push(g); }
+      g.items.push(it);
     }
-    el.appendChild(b); box.appendChild(el);
-  });
+  } else groups.push({ cat: '', items: r });
+  for (const g of groups) {
+    if (g.cat) {
+      const hd = document.createElement('div');
+      hd.className = 'market-group-hd';
+      hd.textContent = `${g.cat}（${g.items.length}）`;
+      box.appendChild(hd);
+    }
+    g.items.forEach(item => {
+      const has = owned.includes(item.alias);
+      const el = document.createElement('div');
+      el.className = 'market-item' + (has ? ' owned' : '');
+      el.innerHTML = `<span class="nm" title="${item.name}">${item.name}${item.sizeMB ? ` <span class="mk-size">${item.sizeMB}MB</span>` : ''}${has ? '<span class="owned-tag">✓ 已下载</span>' : ''}</span>`;
+      const b = document.createElement('button');
+      b.className = 'ghost-btn';
+      if (has) { b.textContent = '已下载'; b.disabled = true; }
+      else {
+        b.textContent = '下载';
+        b.onclick = async () => {
+          b.disabled = true; b.textContent = '下载中…';
+          const res = await window.api.marketDownload({ source: item.key, name: item.name, alias: item.alias });
+          if (res.error) { b.textContent = '失败'; b.disabled = false; toast('下载失败：' + res.error, true); }
+          else { b.textContent = '✓ 已下载'; el.classList.add('owned'); toast(`已下载 ${item.name}`); }
+        };
+      }
+      el.appendChild(b); box.appendChild(el);
+    });
+  }
 }
 
 // ===== 桌面整理 =====
