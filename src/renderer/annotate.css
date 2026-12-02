@@ -58,11 +58,16 @@ html, body { margin:0; padding:0; width:100vw; height:100vh; overflow:hidden; ba
 }
 #tip.fade { opacity:0; }
 
+/* 文字输入框：用 opacity/size 隐藏而非 display（透明窗口下 display 切换会丢焦点） */
 #text-input {
-  position:fixed; z-index:22; display:none;
+  position:fixed; z-index:22; display:block;
   font-size:18px; color:#ff3b30; background:rgba(255,255,255,.92);
   border:1px dashed #ff3b30; border-radius:6px; padding:3px 8px; outline:none;
   font-family:'Microsoft YaHei', sans-serif;
+  width:0; height:0; opacity:0; pointer-events:none; resize:none; overflow:hidden;
+}
+#text-input.editing {
+  width:280px; height:34px; opacity:1; pointer-events:auto;
 }
 #toast {
   position:fixed; bottom:48px; left:50%;

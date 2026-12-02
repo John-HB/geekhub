@@ -209,7 +209,11 @@ cv.addEventListener('mousedown', e => {
   if (e.button !== 0) return;
   closePops();
   const [x, y] = pos(e);
-  if (tool === 'text') { openTextInput(x, y); return; }
+  if (tool === 'text') {
+    if (tiActive) commitText();   // 输入中再点画板 → 先落字，再决定是否新开
+    else openTextInput(x, y);
+    return;
+  }
   drawing = true; sx = x; sy = y; strokePts = [[x, y]];
   // 所有「拖拽预览」类工具都在按下时快照（形状工具若等 mouseup 才快照，
   // 拖拽期间 restorePreview 会恢复上一次快照 → 清空/撤销后的旧图会回来）
@@ -256,33 +260,51 @@ function drawShape(x1, y1, x2, y2) {
 
 // ---- 文字 ----
 const ti = document.getElementById('text-input');
-let tiPos = null;
+let tiPos = null, composing = false, tiActive = false;
 function openTextInput(x, y) {
   tiPos = [x, y];
-  ti.style.left = Math.min(x, innerWidth - 260) + 'px';
-  ti.style.top = Math.max(10, y - 16) + 'px';
-  ti.style.color = color; ti.style.display = 'block'; ti.value = '';
-  setTimeout(() => ti.focus(), 30);
+  ti.style.left = Math.min(x, innerWidth - 290) + 'px';
+  ti.style.top = Math.max(4, Math.min(y - 16, innerHeight - 40)) + 'px';
+  ti.style.color = color;
+  ti.value = '';
+  ti.classList.add('editing');
+  tiActive = true;
+  // 透明窗口下 focus 需要延迟 + 多次尝试
+  const focusIt = () => { try { ti.focus({ preventScroll: true }); } catch (e) { ti.focus(); } };
+  focusIt(); setTimeout(focusIt, 20); setTimeout(focusIt, 120);
 }
+function closeTextInput() {
+  ti.classList.remove('editing');
+  tiActive = false;
+  ti.value = '';
+  tiPos = null;
+}
+ti.addEventListener('compositionstart', () => { composing = true; });
+ti.addEventListener('compositionend', () => { composing = false; });
 ti.addEventListener('keydown', e => {
-  if (e.key === 'Enter') commitText();
-  else if (e.key === 'Escape') ti.style.display = 'none';
   e.stopPropagation();
+  // 中文输入法组合中的 Enter 不算提交
+  if (composing || e.isComposing || e.keyCode === 229) return;
+  if (e.key === 'Enter') { e.preventDefault(); commitText(); }
+  else if (e.key === 'Escape') { e.preventDefault(); closeTextInput(); }
 });
-ti.addEventListener('blur', () => { if (ti.style.display === 'block') commitText(); });
+ti.addEventListener('blur', () => { if (tiActive) setTimeout(() => { if (tiActive) commitText(); }, 150); });
 function commitText() {
-  const v = ti.value.trim(); ti.style.display = 'none';
-  if (!v || !tiPos) return;
+  if (!tiActive) return;
+  const v = ti.value.trim();
+  const p = tiPos;
+  closeTextInput();
+  if (!v || !p) return;
   snapshot();
   ctx.save(); ctx.fillStyle = color;
   ctx.font = 'bold 22px "Microsoft YaHei", sans-serif'; ctx.textBaseline = 'top';
-  v.split('\n').forEach((line, i) => ctx.fillText(line, tiPos[0], tiPos[1] + i * 28));
+  v.split('\n').forEach((line, i) => ctx.fillText(line, p[0], p[1] + i * 28));
   ctx.restore();
 }
 
 // ---- 快捷键 ----
 window.addEventListener('keydown', e => {
-  if (ti.style.display === 'block') return;
+  if (tiActive) return;   // 文字输入中：所有快捷键让位给输入框
   if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
   else if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); saveShot(); }
   else if (e.key === 'Escape') {
