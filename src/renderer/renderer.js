@@ -563,18 +563,24 @@ async function refreshBond() {
     $('#bond-mood').textContent = st.mood || 0;
     $('#bond-moodlabel').textContent = st.moodLabel || '平静';
     $('#bond-moodbar').style.width = (st.mood || 0) + '%';
-    // 食物按钮（只渲染一次）
+    // 食物按钮：显示背包剩余数（每次刷新更新，没有的置灰）
     const foodsBox = $('#bond-foods');
-    if (foodsBox && !foodsBox._built) {
+    if (foodsBox) {
       const foods = await window.api.petFoods();
+      const eco = await window.api.economy();
+      const counts = eco.inventory || {};
+      foodsBox.innerHTML = '';
       foods.forEach(f => {
+        const n = counts[f.key] || 0;
         const b = document.createElement('button');
-        b.className = 'ghost-btn'; b.style.cssText = 'padding:6px 12px;font-size:12px';
-        b.textContent = f.icon + ' ' + f.name;
+        b.className = 'ghost-btn';
+        b.style.cssText = 'padding:6px 12px;font-size:12px' + (n ? '' : ';opacity:.45');
+        b.textContent = `${f.icon} ${f.name} ×${n}`;
+        b.disabled = !n;
+        b.title = n ? `背包剩余 ${n} 个` : '背包里没有，请到商店购买';
         b.onclick = () => doInteract('feed', f.key);
         foodsBox.appendChild(b);
       });
-      foodsBox._built = true;
     }
     // 装扮按钮
     const ob = $('#bond-outfits');
@@ -592,7 +598,9 @@ async function refreshBond() {
   } catch (e) { console.warn('[GeekHub] bond:', e); }
 }
 async function doInteract(kind, arg) {
-  await window.api.petInteract(kind, arg);
+  const r = await window.api.petInteract(kind, arg);
+  if (r && r.ok === false) { toast(r.msg || '操作失败', true); return; }
+  if (r && r.msg) toast(r.msg);
   refreshBond();
 }
 document.querySelectorAll('[data-petact]').forEach(b => b.onclick = () => doInteract(b.dataset.petact));
@@ -1061,10 +1069,10 @@ $upd('btn-upd-check').onclick = async () => {
   if (r.error) { $upd('upd-tip').textContent = '检查失败：' + r.error; return; }
   if (r.hasUpdate) {
     _updLatest = r.latest;
-    $upd('upd-tip').textContent = `发现新版本（${r.latest.slice(0, 7)}），${r.changed}/${r.total} 个文件有变化，只需下载这几个。模型与已装工具不受影响。`;
+    $upd('upd-tip').textContent = `发现新版本 v${r.version || '?'}（当前 v${r.currentVersion || '1.0.1'}），${r.changed}/${r.total} 个文件有变化，只需下载这几个。模型与已装工具不受影响。`;
     updButtons('available');
   } else {
-    $upd('upd-tip').textContent = `已是最新版本（${r.current.slice(0, 7)}）。`;
+    $upd('upd-tip').textContent = `已是最新版本 v${r.currentVersion || '1.0.1'}。`;
     updButtons('idle');
     showUpdateDot(false);
   }
@@ -1102,8 +1110,8 @@ function showUpdateDot(on) {
 try {
   window.api.onUpdateAvailable(r => {
     showUpdateDot(true);
-    toast(`发现新版本：${r.changed}/${r.total} 个文件有变化，设置页可一键更新`);
-    $upd('upd-tip').textContent = `发现新版本（${r.latest.slice(0, 7)}），${r.changed}/${r.total} 个文件有变化，只需下载这几个。`;
+    toast(`发现新版本 v${r.version || '?'}：${r.changed}/${r.total} 个文件有变化，设置页可一键更新`);
+    $upd('upd-tip').textContent = `发现新版本 v${r.version || '?'}（当前 v${r.currentVersion || '1.0.1'}），${r.changed}/${r.total} 个文件有变化，只需下载这几个。`;
     updButtons('available');
   });
   // 对话框点「现在更新」/ 托盘点更新 → 切到设置页并自动触发检查

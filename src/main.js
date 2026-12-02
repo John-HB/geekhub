@@ -22,6 +22,8 @@ const PETS_DIR = path.join(RES, 'assets', 'pets');   // 三套主题头像
 const PET_DIR = path.join(RES, 'assets', 'pet');     // 托盘小图标
 const SETTINGS = path.join(app.getPath('userData'), 'settings.json');
 const APP_BUILD = 'e4fa010';   // 出厂代码对应的源码 commit（打包基础包时更新）
+const APP_VERSION = '1.0.1';   // 出厂语义版本（显示用）
+let remoteVersion = APP_VERSION;
 let updateCommit = '';         // 已热更新到的 commit（'' = 出厂版本）
 let autoUpdateCheck = true;    // 定期自动检查更新（可在设置页关闭）
 
@@ -906,10 +908,20 @@ function petInteract(kind, arg) {
   const st = petState();
   const now = Date.now();
   let msg = '';
-  const last = Math.max(st.fedAt || 0, st.pettedAt || 0);
-  if (last) st.mood = Math.max(0, st.mood - Math.floor((now - last) / 3600000) * 2);
+  // 心情自然衰减：单独记录结算时间（moodAt），每次只结算一次；久未上线最多衰减到 20，不直接清零
+  if (st.moodAt) {
+    const hours = Math.floor((now - st.moodAt) / 3600000);
+    if (hours > 0) st.mood = Math.max(20, st.mood - Math.min(80, hours * 2));
+  }
+  st.moodAt = now;
   if (kind === 'feed') {
+    // 食物必须来自背包：检查库存并消耗一个
     const food = FOODS.find(f => f.key === arg) || FOODS[0];
+    if (itemCount(food.key) < 1) {
+      return { ok: false, msg: `背包里没有${food.name}了，请先到商店购买` };
+    }
+    inventory[food.key]--;
+    if (inventory[food.key] <= 0) delete inventory[food.key];
     st.affection += food.affection;
     st.mood = Math.min(100, st.mood + food.mood);
     st.fedAt = now;
@@ -925,9 +937,20 @@ function petInteract(kind, arg) {
     st.pettedAt = now;
     msg = smartLine('talk', st);
   } else if (kind === 'outfit') {
-    st.outfit = arg || 'none';
-    const o = OUTFITS.find(x => x.key === st.outfit);
-    msg = '换上了' + (o ? o.name : '无装扮');
+    // 装扮必须已拥有（背包或已装备），不允许凭空换
+    const it = ITEMS[arg];
+    if (!it || it.type !== 'outfit') return { ok: false, msg: '没有这件装扮' };
+    if (itemCount(arg) < 1 && !(st.equipped && Object.values(st.equipped).includes(arg))) {
+      return { ok: false, msg: '背包里没有这件装扮，请先到商店购买' };
+    }
+    const old = st.equipped ? st.equipped[it.slot] : null;
+    if (!st.equipped) st.equipped = {};
+    if (old && old !== arg) addItem(old, 1);      // 旧装扮回背包
+    if (itemCount(arg) > 0) { inventory[arg]--; if (inventory[arg] <= 0) delete inventory[arg]; }
+    st.equipped[it.slot] = arg;
+    st.outfit = it.outfit || 'none';
+    _taskProgress.dress = (_taskProgress.dress || 0) + 1;
+    msg = '换上了' + it.name;
   }
   saveSettings();
   if (ballWindow && !ballWindow.isDestroyed()) {
@@ -2716,6 +2739,19 @@ async function latestCommitSha() {
   const buf = await httpsGet(`https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/commits/${HUB_BRANCH}`, 30000);
   return JSON.parse(buf.toString('utf-8')).sha;
 }
+async function remoteVersionGet() {
+  const enc = encodeURI('version.json');
+  for (const u of [
+    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/` + enc,
+    `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/` + enc
+  ]) {
+    try {
+      const j = JSON.parse((await httpsGet(u, 30000)).toString('utf-8'));
+      if (j && j.version) return j.version;
+    } catch (e) {}
+  }
+  return null;
+}
 async function checkForUpdates() {
   const latest = await latestCommitSha();
   const cur = updateCommit || APP_BUILD;
@@ -2726,14 +2762,19 @@ async function checkForUpdates() {
     total = files.length;
     changed = diffRemoteFiles(files).length;
   }
-  return { latest, current: cur, hasUpdate: !!latest && latest !== cur, changed, total };
+  const rv = await remoteVersionGet();
+  if (rv) remoteVersion = rv;
+  const currentVersion = updateCommit ? remoteVersion : APP_VERSION;
+  return { latest, current: cur, hasUpdate: !!latest && latest !== cur, changed, total,
+           version: rv || remoteVersion, currentVersion };
 }
 let _updateDialogShown = false;   // 弹窗只弹一次，避免每小时打扰
 function notifyUpdate(r) {
   try {
     if (!r || !r.hasUpdate) return;
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('update-available', { latest: r.latest, changed: r.changed, total: r.total });
+      mainWindow.webContents.send('update-available', { latest: r.latest, changed: r.changed, total: r.total,
+        version: r.version, currentVersion: r.currentVersion });
     }
     if (!_updateDialogShown) {
       _updateDialogShown = true;
@@ -2741,8 +2782,8 @@ function notifyUpdate(r) {
       dialog.showMessageBox(mainWindow, {
         type: 'info',
         title: '发现新版本',
-        message: 'GeekHub 有新版本可用',
-        detail: `版本 ${r.latest.slice(0, 7)}，${r.changed}/${r.total} 个文件有变化。\n只下载变化的文件（增量更新），已装工具和模型不受影响。\n\n可到「设置 → 软件更新」一键更新。`,
+        message: `GeekHub v${r.version || remoteVersion} 可用`,
+        detail: `当前版本 v${r.currentVersion || APP_VERSION}，${r.changed}/${r.total} 个文件有变化。\n只下载变化的文件（增量更新），已装工具和模型不受影响。\n\n可到「设置 → 软件更新」一键更新。`,
         buttons: ['稍后提醒', '现在更新'],
         defaultId: 1, cancelId: 0
       }).then(res => {

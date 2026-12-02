@@ -99,20 +99,26 @@ document.querySelectorAll('.pc').forEach(b => b.onclick = e => { e.stopPropagati
 document.querySelectorAll('.pw').forEach(b => b.onclick = e => { e.stopPropagation(); setWidth(+b.dataset.w); closePops(); });
 document.getElementById('btn-text').onclick = () => setTool('text');
 
-// ---- 撤销栈：canvas 快照 ----
+// ---- 撤销栈：同步离屏 canvas 快照（Image.onload 异步会把刚画的擦掉，必须同步）----
+function makeSnapshot() {
+  const c = document.createElement('canvas');
+  c.width = cv.width; c.height = cv.height;
+  c.getContext('2d').drawImage(cv, 0, 0);
+  return c;
+}
 function snapshot() {
-  undoStack.push(cv.toDataURL());
+  undoStack.push(makeSnapshot());
   if (undoStack.length > 40) undoStack.shift();
+}
+function restoreFrom(canvas) {
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.drawImage(canvas, 0, 0);
+  ctx.restore();
 }
 function undo() {
   if (!undoStack.length) return;
-  const url = undoStack.pop();
-  const img = new Image();
-  img.onload = () => {
-    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, cv.width, cv.height); ctx.drawImage(img, 0, 0); ctx.restore();
-  };
-  img.src = url;
+  restoreFrom(undoStack.pop());
 }
 function clearAll() {
   snapshot();
@@ -195,14 +201,9 @@ function drawPen(pts) {
   ctx.stroke(); ctx.restore();
 }
 function restorePreview() {
-  const url = undoStack[undoStack.length - 1];
-  if (!url) { ctx.clearRect(0, 0, innerWidth, innerHeight); return; }
-  const img = new Image();
-  img.onload = () => {
-    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, cv.width, cv.height); ctx.drawImage(img, 0, 0); ctx.restore();
-  };
-  img.src = url;
+  const snap = undoStack[undoStack.length - 1];
+  if (snap) restoreFrom(snap);
+  else { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.restore(); }
 }
 cv.addEventListener('mousedown', e => {
   if (e.button !== 0) return;

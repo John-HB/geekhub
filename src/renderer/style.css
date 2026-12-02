@@ -541,6 +541,8 @@ body {
 
 /* ===== 桌面整理 ===== */
 .desk-page { padding:18px 24px; overflow-y:auto; }
+.desk-page > .tip { display:block; margin:10px 0 14px; line-height:1.7; }
+.desk-page .desk-tools { margin-bottom:4px; }
 .desk-tools { display:flex; align-items:center; gap:12px; }
 .desk-switch { font-size:12px; color:var(--muted); display:flex; align-items:center; gap:5px; cursor:pointer; }
 .desk-section { margin-bottom:18px; }
