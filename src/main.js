@@ -2806,6 +2806,11 @@ ipcMain.handle('annotate-passthrough', (event, on) => {
   if (annotateWin && !annotateWin.isDestroyed()) annotateWin.setIgnoreMouseEvents(!!on, { forward: true });
   return { ok: true };
 });
+// 穿透模式下：鼠标移到工具条上时临时恢复窗口鼠标事件（让用户仍能点按钮切回/退出）
+ipcMain.handle('annotate-hover', (event, on) => {
+  if (annotateWin && !annotateWin.isDestroyed()) annotateWin.setIgnoreMouseEvents(!!on, { forward: true });
+  return { ok: true };
+});
 // 保存：desktopCapturer 截当前屏幕（含标注内容）→ 桌面/GeekHub标注/标注_时间.png
 ipcMain.handle('annotate-save', async () => {
   try {

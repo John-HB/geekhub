@@ -204,6 +204,7 @@ _ub.onclick = async () => {
   _ub.disabled = false; _ub.textContent = '🗑 卸载';
   if (!r.ok) return toast('卸载失败：' + r.error, true);
   toast(`已卸载 ${selectedTool.name}`);
+  _toolData = null;   // 清工具市场缓存：下次进入重新拉线上安装状态，避免仍显示"已安装"
   $('#detail').classList.add('hidden');
   selectedTool = null;
   refresh();
@@ -228,6 +229,7 @@ function switchPage(page) {
   if (page === 'monitor') { refreshMonitor(); startMonitorLoop(); }
   if (page === 'efficiency') refreshClipboard();
   if (page === 'desktop') refreshDesktop();
+  if (page === 'tools') refresh();
   if (page === 'market') initMarket();
   if (page === 'toolmarket') initToolMarket();
   if (page === 'settings') refreshSettings();

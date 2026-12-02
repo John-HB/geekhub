@@ -131,10 +131,21 @@ document.getElementById('btn-save').onclick = saveShot;
 document.getElementById('btn-pass').onclick = async () => {
   passMode = !passMode;
   await window.api.passthrough(passMode);
+  if (!passMode) hovering = false;   // 恢复交互时重置悬停状态
   document.getElementById('btn-pass').textContent = passMode ? '🖱️' : '🖐️';
   document.getElementById('btn-pass').classList.toggle('active', passMode);
-  toast(passMode ? '已穿透：鼠标还给桌面（标注仍显示）' : '已恢复画板交互');
+  toast(passMode ? '已穿透：鼠标还给桌面；把鼠标移回工具栏即可点击恢复' : '已恢复画板交互');
 };
+// 穿透模式下：forward 会继续转发 mousemove；鼠标移回工具栏时临时恢复鼠标事件，
+// 这样「恢复」「退出」按钮仍可点击，不会把自己锁死。
+let hovering = false;
+document.addEventListener('mousemove', e => {
+  if (!passMode) return;
+  const over = !!(e.target.closest('#toolbar') || e.target.closest('.pop'));
+  if (over === hovering) return;
+  hovering = over;
+  try { window.api.hover(!over); } catch (err) {}
+});
 async function exitAnnotate() {
   if (exiting) return;
   exiting = true;
