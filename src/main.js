@@ -185,9 +185,10 @@ async function changelogGet() {
   if (_changelogCache && Date.now() - _changelogTs < 600000) return _changelogCache;
   const enc = encodeURI('CHANGELOG.md');
   let text = null;
+  // raw 优先（jsDelivr 对 CHANGELOG/version 这类频繁改动的文件缓存严重，会导致版本显示旧值）
   for (const u of [
-    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/` + enc,
-    `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/` + enc
+    `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/` + enc + '?t=' + Date.now(),
+    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/` + enc + '?t=' + Date.now()
   ]) {
     try { text = (await httpsGet(u, 30000)).toString('utf-8'); if (text && text.includes('#')) break; } catch (e) {}
   }
@@ -200,10 +201,43 @@ function openChangelog() {
   changelogWindow = new BrowserWindow({
     width: 760, height: 660, minWidth: 560, minHeight: 400,
     title: 'GeekHub 更新日志', backgroundColor: '#1e1e1e',
-    webPreferences: { preload: path.join(__dirname, 'changelog-preload.js'), contextIsolation: true }
+    webPreferences: { contextIsolation: false, nodeIntegration: false }
   });
-  changelogWindow.loadFile(path.join(RES, 'changelog.html'));
+  // 用 data URL 内联整个页面：不依赖 changelog.html / changelog-preload.js 两个新文件，
+  // 避免增量更新只拉了 main.js 时窗口空白
+  const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>更新日志</title>
+<style>body{margin:0;background:#1e1e1e;color:#e8e8e8;font-family:'Microsoft YaHei',sans-serif;font-size:14px}
+.head{padding:16px 24px;border-bottom:1px solid #333;display:flex;align-items:center;justify-content:space-between}
+.head h2{margin:0;font-size:17px} .head a{color:#0a84ff;font-size:12px}
+#body{padding:18px 26px 40px;line-height:1.75;max-width:900px;margin:0 auto}
+#body h1{font-size:22px;margin:8px 0 16px}#body h2{font-size:16px;color:#5ac8fa;margin:24px 0 8px;padding-bottom:5px;border-bottom:1px solid #333}
+#body h3{font-size:14px;color:#ffd60a;margin:16px 0 6px}#body ul{padding-left:22px}#body li{margin:3px 0}#body p{color:#bbb;margin:6px 0}
+#body code{background:#2a2a2a;padding:1px 5px;border-radius:4px;font-size:12px}.err{color:#ff8d88}</style></head><body>
+<div class="head"><h2>📜 更新日志</h2><a href="https://github.com/John-HB/geekhub/blob/main/CHANGELOG.md" target="_blank">在 GitHub 上查看 ↗</a></div>
+<div id="body"><p>正在加载…</p></div><script>
+function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+function inline(s){return esc(s).replace(/\\*\\*(.+?)\\*\\*/g,'<b>$1</b>').replace(/\\\`(.+?)\\\`/g,'<code>$1</code>')}
+function render(md){const lines=md.split(/\\r?\\n/);let h='',list=false;const flush=()=>{if(list){h+='</ul>';list=false}};
+for(const ln of lines){const t=ln.trim();
+if(t.startsWith('## ')){flush();h+='<h2>'+inline(t.slice(3))+'</h2>'}
+else if(t.startsWith('### ')){flush();h+='<h3>'+inline(t.slice(4))+'</h3>'}
+else if(t.startsWith('# ')){flush();h+='<h1>'+inline(t.slice(2))+'</h1>'}
+else if(/^[-*] /.test(t)){if(!list){h+='<ul>';list=true}h+='<li>'+inline(t.slice(2))+'</li>'}
+else if(!t){flush()}else{flush();h+='<p>'+inline(t)+'</p>'}}
+flush();document.getElementById('body').innerHTML=h}
+window.__setLog = render;
+</script></body></html>`;
+  changelogWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+  changelogGet().then(md => {
+    if (changelogWindow && !changelogWindow.isDestroyed()) {
+      changelogWindow.webContents.executeJavaScript('window.__setLog(' + JSON.stringify(md || '') + ')').catch(() => {
+        changelogWindow.webContents.executeJavaScript(`document.getElementById('body').innerHTML='<p class="err">加载失败，请点击右上角在 GitHub 查看</p>'`).catch(() => {});
+      });
+      if (!md) changelogWindow.webContents.executeJavaScript(`document.getElementById('body').innerHTML='<p class="err">加载失败，请点击右上角在 GitHub 查看</p>'`).catch(() => {});
+    }
+  }).catch(() => {});
   changelogWindow.on('closed', () => { changelogWindow = null; });
+  changelogWindow.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
 }
 ipcMain.handle('changelog-open', () => openChangelog());
 
@@ -2827,10 +2861,10 @@ async function latestCommitSha() {
   return JSON.parse(buf.toString('utf-8')).sha;
 }
 async function remoteVersionGet() {
-  const enc = encodeURI('version.json');
+  const enc = encodeURI('version.json?t=' + Date.now());
   for (const u of [
-    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/` + enc,
-    `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/` + enc
+    `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/version.json?t=` + Date.now(),
+    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/version.json?t=` + Date.now()
   ]) {
     try {
       const j = JSON.parse((await httpsGet(u, 30000)).toString('utf-8'));
