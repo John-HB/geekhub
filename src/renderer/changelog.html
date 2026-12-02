@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>GeekHub 更新日志</title>
+<style>
+  body { margin:0; background:#1e1e1e; color:#e8e8e8; font-family:'Microsoft YaHei',sans-serif; font-size:14px; }
+  .head { padding:16px 24px; border-bottom:1px solid #333; display:flex; align-items:center; justify-content:space-between; }
+  .head h2 { margin:0; font-size:17px; }
+  .head a { color:#0a84ff; font-size:12px; text-decoration:none; }
+  #body { padding:18px 26px 40px; line-height:1.75; max-width:900px; margin:0 auto; }
+  #body h1 { font-size:22px; margin:8px 0 16px; }
+  #body h2 { font-size:16px; color:#5ac8fa; margin:24px 0 8px; padding-bottom:5px; border-bottom:1px solid #333; }
+  #body h3 { font-size:14px; color:#ffd60a; margin:16px 0 6px; }
+  #body ul { margin:4px 0 4px 0; padding-left:22px; }
+  #body li { margin:3px 0; }
+  #body p { color:#bbb; margin:6px 0; }
+  #body code { background:#2a2a2a; padding:1px 5px; border-radius:4px; font-size:12px; }
+  .err { color:#ff8d88; }
+  .tip { color:#888; }
+</style>
+</head>
+<body>
+<div class="head">
+  <h2>📜 更新日志</h2>
+  <a id="link" href="https://github.com/John-HB/geekhub/blob/main/CHANGELOG.md" target="_blank">在 GitHub 上查看 ↗</a>
+</div>
+<div id="body"><p class="tip">正在加载更新记录…</p></div>
+<script>
+(function () {
+  const box = document.getElementById('body');
+  function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+  function inline(s) {
+    return esc(s)
+      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+      .replace(/`(.+?)`/g, '<code>$1</code>')
+      .replace(/\[(.+?)\]\((.+?)\)/g, '<a href="$2" target="_blank" style="color:#0a84ff">$1</a>');
+  }
+  function render(md) {
+    const lines = md.split(/\r?\n/);
+    let html = '', inList = false;
+    const flush = () => { if (inList) { html += '</ul>'; inList = false; } };
+    for (const ln of lines) {
+      const t = ln.trim();
+      if (t.startsWith('## ')) { flush(); html += '<h2>' + inline(t.slice(3)) + '</h2>'; }
+      else if (t.startsWith('### ')) { flush(); html += '<h3>' + inline(t.slice(4)) + '</h3>'; }
+      else if (t.startsWith('# ')) { flush(); html += '<h1>' + inline(t.slice(2)) + '</h1>'; }
+      else if (/^[-*] /.test(t)) {
+        if (!inList) { html += '<ul>'; inList = true; }
+        html += '<li>' + inline(t.slice(2)) + '</li>';
+      }
+      else if (!t) { flush(); }
+      else { flush(); html += '<p>' + inline(t) + '</p>'; }
+    }
+    flush();
+    box.innerHTML = html;
+  }
+  window.changelogApi.get().then(md => {
+    if (md) render(md);
+    else box.innerHTML = '<p class="err">加载失败，请检查网络后重试，或点击右上角在 GitHub 查看。</p>';
+  }).catch(e => {
+    box.innerHTML = '<p class="err">加载失败：' + esc(e.message) + '</p>';
+  });
+})();
+</script>
+</body>
+</html>

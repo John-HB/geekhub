@@ -1105,6 +1105,7 @@ $upd('btn-upd-apply').onclick = async () => {
   toast('更新已下载，重启后生效');
 };
 $upd('btn-upd-restart').onclick = () => window.api.updaterRestart();
+$upd('btn-changelog').onclick = () => window.api.changelogOpen();
 // 自动检查开关
 (async () => {
   try {

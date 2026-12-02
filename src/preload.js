@@ -78,6 +78,7 @@ contextBridge.exposeInMainWorld('api', {
   updaterCheck: () => ipcRenderer.invoke('updater-check'),
   updaterApply: () => ipcRenderer.invoke('updater-apply'),
   updaterRestart: () => ipcRenderer.invoke('updater-restart'),
+  changelogOpen: () => ipcRenderer.invoke('changelog-open'),
   updaterAutoGet: () => ipcRenderer.invoke('updater-auto-get'),
   updaterAutoSet: (v) => ipcRenderer.invoke('updater-auto-set', v),
   onUpdateAvailable: (cb) => ipcRenderer.on('update-available', (e, d) => cb(d)),

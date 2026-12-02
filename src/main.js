@@ -178,6 +178,35 @@ function modelDisplayName(n) {
   return n;
 }
 let pickerWindow = null;
+// ===== 更新日志：从 GitHub 拉 CHANGELOG.md，软件内可查看本次及历史记录 =====
+let changelogWindow = null;
+let _changelogCache = null, _changelogTs = 0;
+async function changelogGet() {
+  if (_changelogCache && Date.now() - _changelogTs < 600000) return _changelogCache;
+  const enc = encodeURI('CHANGELOG.md');
+  let text = null;
+  for (const u of [
+    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/` + enc,
+    `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/` + enc
+  ]) {
+    try { text = (await httpsGet(u, 30000)).toString('utf-8'); if (text && text.includes('#')) break; } catch (e) {}
+  }
+  if (text) { _changelogCache = text; _changelogTs = Date.now(); }
+  return text || null;
+}
+ipcMain.handle('changelog-get', () => changelogGet());
+function openChangelog() {
+  if (changelogWindow && !changelogWindow.isDestroyed()) { changelogWindow.focus(); return; }
+  changelogWindow = new BrowserWindow({
+    width: 760, height: 660, minWidth: 560, minHeight: 400,
+    title: 'GeekHub 更新日志', backgroundColor: '#1e1e1e',
+    webPreferences: { preload: path.join(__dirname, 'changelog-preload.js'), contextIsolation: true }
+  });
+  changelogWindow.loadFile(path.join(RES, 'changelog.html'));
+  changelogWindow.on('closed', () => { changelogWindow = null; });
+}
+ipcMain.handle('changelog-open', () => openChangelog());
+
 function openPicker() {
   if (pickerWindow && !pickerWindow.isDestroyed()) { pickerWindow.focus(); return; }
   const d = ballDims();
@@ -2842,11 +2871,13 @@ function notifyUpdate(r) {
         title: '发现新版本',
         message: `GeekHub v${r.version || remoteVersion} 可用`,
         detail: `当前版本 v${r.currentVersion || APP_VERSION}，${r.changed}/${r.total} 个文件有变化。\n只下载变化的文件（增量更新），已装工具和模型不受影响。\n\n可到「设置 → 软件更新」一键更新。`,
-        buttons: ['稍后提醒', '现在更新'],
+        buttons: ['稍后提醒', '现在更新', '查看更新日志'],
         defaultId: 1, cancelId: 0
       }).then(res => {
         if (res.response === 1 && mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('goto-update');
+        } else if (res.response === 2) {
+          openChangelog();
         }
       }).catch(() => {});
     }
