@@ -2213,7 +2213,32 @@ app.on('before-quit', () => { quitting = true; });
 // 定时切换启动
 restartSwitchTimer();
 
-ipcMain.handle('scan', () => scanTools(getToolsDir()));
+let _catMetaCache = null;   // 线上分类元数据 { 分类名: {icon,name,description} }
+async function categoryMetaMap() {
+  if (_catMetaCache) return _catMetaCache;
+  try {
+    let j = null;
+    for (const u of [TOOL_REPO_CDN + 'catalog.json', TOOL_REPO_RAW + 'catalog.json']) {
+      try { j = JSON.parse((await httpsGet(u, 30000)).toString('utf-8')); if (j && j.catalog) break; } catch (e) {}
+    }
+    if (!j || !Array.isArray(j.catalog)) throw new Error('无 catalog');
+    _catMetaCache = {};
+    for (const c of j.catalog) _catMetaCache[c.category] = c;
+  } catch (e) { _catMetaCache = {}; }
+  return _catMetaCache;
+}
+ipcMain.handle('scan', async () => {
+  const r = scanTools(getToolsDir());
+  // 分类图标兜底：本地缺 category.md（如从工具市场装/卸载后）时用线上 catalog 补全
+  const meta = await categoryMetaMap();
+  for (const c of r.categories || []) {
+    if (!meta[c.id]) continue;
+    if (c.icon === '📦' || !c.icon) c.icon = meta[c.id].icon || c.icon;
+    if (!c.name || c.name === c.id) c.name = meta[c.id].name || c.name;
+    if (!c.description) c.description = meta[c.id].description || '';
+  }
+  return r;
+});
 let _toolCache = null;
 function launchTool(tool) {
   if (!tool || !tool.exe) return { ok: false, error: '该工具没有可执行的 exe' };
