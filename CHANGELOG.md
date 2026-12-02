@@ -2,6 +2,10 @@
 
 记录 GeekHub 的每次功能修改。软件内「设置 → 软件更新」可增量拉取代码更新；Releases 页提供基础包与在线安装器。
 
+## v1.0.5（87ec8a8）
+
+- **分类图标全变 📦**：新设备用安装器装/卸工具后，本地分类目录缺 `category.md`（zip 包原来没打这个文件）→ 分类图标全部回退默认 📦。修复：① catalog 加分类 name/icon/description/order，zip 包纳入 `category.md`；② 软件 scan 时用线上 catalog 分类元数据兜底，本地缺文件也能自动恢复图标/名称（已装用户无需重装即可恢复）
+
 ## v1.0.4（aac8a39）
 
 - **文字工具修复**：透明窗口下 `<input>` 用 display 切换会丢键盘焦点，导致打不了字——改成常驻 `<textarea>`（用 opacity/size 隐藏保住焦点）+ 多次延迟 focus + 中文输入法 composition 事件（组合中的 Enter 不误提交）；输入中再点画板先落字；Esc 取消
