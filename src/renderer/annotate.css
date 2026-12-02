@@ -2,30 +2,53 @@ html, body { margin:0; padding:0; width:100vw; height:100vh; overflow:hidden; ba
 #board { position:fixed; inset:0; cursor:crosshair; }
 .hidden { display:none !important; }
 
-/* 工具条：微信截图式横向紧凑条，禁用 transform（透明窗口 transform 会错位鼠标命中） */
+/* 主工具栏：微信截图式单行横条，禁用 transform（透明窗口 transform 会错位命中） */
 #toolbar {
   position:fixed; top:12px; left:50%;
-  display:flex; align-items:center; gap:3px; padding:4px 8px;
+  display:flex; align-items:center; gap:2px; padding:4px 7px;
   height:38px; box-sizing:border-box;
   background:rgba(28,30,34,.92); border:1px solid rgba(255,255,255,.14);
-  border-radius:10px; box-shadow:0 4px 18px rgba(0,0,0,.45); z-index:10;
-  user-select:none;
+  border-radius:10px; box-shadow:0 4px 18px rgba(0,0,0,.45); z-index:20;
+  user-select:none; white-space:nowrap;
 }
 .tb {
-  min-width:26px; height:28px; padding:0 3px; border:none; border-radius:6px; background:transparent;
+  min-width:26px; height:28px; padding:0 4px; border:none; border-radius:6px; background:transparent;
   color:#e8e8e8; font-size:13px; cursor:pointer; display:flex; align-items:center; justify-content:center;
-  font-family:inherit; transition:background .12s;
+  font-family:inherit; gap:2px;
 }
-.tb:hover { background:rgba(255,255,255,.14); }
-.tb.active { background:rgba(10,132,255,.5); }
-.tb.color { width:18px; height:18px; min-width:18px; border-radius:50%; border:2px solid transparent; padding:0; }
-.tb.color.active { border-color:#fff; }
-.tb .dot { display:block; background:#e8e8e8; border-radius:50%; }
-.tb.drag { cursor:grab; color:#aaa; font-size:14px; padding:0 2px; }
+.tb:hover, .tb.main.open { background:rgba(10,132,255,.42); }
+.tb i { font-style:normal; font-size:9px; color:#aaa; }
+.tb.main b { width:13px; height:13px; border-radius:50%; display:inline-block; border:1px solid #fff; }
+.tb.drag { cursor:grab; color:#aaa; font-size:14px; padding:0 3px; }
 .tb.drag:active { cursor:grabbing; }
 .tb.exit { background:#e5645f22; color:#ff8d88; }
 .tb.exit:hover { background:#e5645f55; }
 .tb-sep { width:1px; height:20px; background:rgba(255,255,255,.18); margin:0 3px; }
+
+/* 二级浮层：横向排列，点选后自动收起 */
+.pop {
+  position:fixed; z-index:19; display:flex; flex-wrap:wrap; gap:4px;
+  padding:6px; background:rgba(28,30,34,.96); border:1px solid rgba(255,255,255,.16);
+  border-radius:10px; box-shadow:0 6px 22px rgba(0,0,0,.5);
+}
+#pop-tool { width:250px; }             /* 8 个工具：4×2 横排网格 */
+.pt {
+  width:54px; height:48px; border:none; border-radius:7px; background:transparent;
+  color:#ddd; font-size:10px; cursor:pointer; font-family:inherit;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+}
+.pt span { font-size:17px; }
+.pt:hover { background:rgba(255,255,255,.12); }
+.pt.active { background:rgba(10,132,255,.5); color:#fff; }
+#pop-color { flex-direction:column; gap:6px; }
+.pop-row { display:flex; align-items:center; gap:8px; justify-content:center; }
+.pc { width:20px; height:20px; border-radius:50%; border:2px solid transparent; cursor:pointer; padding:0; }
+.pc:hover { border-color:#aaa; }
+.pc.active { border-color:#fff; }
+.pw { width:26px; height:24px; border:none; border-radius:6px; background:transparent; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+.pw:hover { background:rgba(255,255,255,.12); }
+.pw.active { background:rgba(10,132,255,.5); }
+.pw .dot { display:block; background:#e8e8e8; border-radius:50%; }
 
 #tip {
   position:fixed; bottom:12px; left:50%;
@@ -36,7 +59,7 @@ html, body { margin:0; padding:0; width:100vw; height:100vh; overflow:hidden; ba
 #tip.fade { opacity:0; }
 
 #text-input {
-  position:fixed; z-index:12; display:none;
+  position:fixed; z-index:22; display:none;
   font-size:18px; color:#ff3b30; background:rgba(255,255,255,.92);
   border:1px dashed #ff3b30; border-radius:6px; padding:3px 8px; outline:none;
   font-family:'Microsoft YaHei', sans-serif;
@@ -44,5 +67,5 @@ html, body { margin:0; padding:0; width:100vw; height:100vh; overflow:hidden; ba
 #toast {
   position:fixed; bottom:48px; left:50%;
   background:rgba(28,30,34,.92); color:#fff; font-size:13px;
-  padding:7px 16px; border-radius:10px; z-index:20; pointer-events:none;
+  padding:7px 16px; border-radius:10px; z-index:22; pointer-events:none;
 }

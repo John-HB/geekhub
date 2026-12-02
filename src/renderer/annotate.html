@@ -9,50 +9,51 @@
 <canvas id="board"></canvas>
 <input id="text-input" class="hidden" placeholder="输入文字，回车确认 / Esc 取消">
 
+<!-- 主工具栏：微信截图风格，永远只有一行 -->
 <div id="toolbar">
-  <!-- 拖柄 -->
   <span class="tb drag" id="tb-drag" title="拖动工具栏">⠿</span>
   <span class="tb-sep"></span>
-
-  <!-- 常用组（默认显示） -->
-  <button class="tb tool active" data-tool="pen" title="画笔 (P)">✏️</button>
-  <span id="quick-colors">
-    <button class="tb color active" data-color="#ff3b30" style="background:#ff3b30" title="红 (1)"></button>
-    <button class="tb color" data-color="#ffcc00" style="background:#ffcc00" title="黄 (2)"></button>
-    <button class="tb color" data-color="#34c759" style="background:#34c759" title="绿 (3)"></button>
-    <button class="tb color" data-color="#0a84ff" style="background:#0a84ff" title="蓝 (4)"></button>
-  </span>
+  <button class="tb main active" id="btn-tool" title="工具（点击弹出菜单）">✏️ <i>▾</i></button>
+  <button class="tb main" id="btn-color" title="颜色与粗细（点击弹出菜单）"><b id="cur-color" style="background:#ff3b30"></b> <i>▾</i></button>
+  <span class="tb-sep"></span>
+  <button class="tb" id="btn-text" title="文字 (T)">🅣</button>
   <button class="tb" id="btn-undo" title="撤销 (Ctrl+Z)">↩</button>
   <button class="tb" id="btn-save" title="保存截图 (Ctrl+S)">💾</button>
-
-  <!-- 展开组（点击 ⌄ 显示） -->
-  <span id="more-tools" class="hidden">
-    <span class="tb-sep"></span>
-    <button class="tb tool" data-tool="highlighter" title="荧光笔 (H)">🖍️</button>
-    <button class="tb tool" data-tool="line" title="直线 (L)">╱</button>
-    <button class="tb tool" data-tool="arrow" title="箭头 (A)">➤</button>
-    <button class="tb tool" data-tool="rect" title="矩形 (R)">▭</button>
-    <button class="tb tool" data-tool="ellipse" title="椭圆 (O)">◯</button>
-    <button class="tb tool" data-tool="text" title="文字 (T)">🅣</button>
-    <button class="tb tool" data-tool="eraser" title="橡皮 (E)">🧽</button>
-    <button class="tb color" data-color="#ffffff" style="background:#fff" title="白 (5)"></button>
-    <span class="tb-sep"></span>
-    <span id="width-group">
-      <button class="tb width" data-w="3" title="细笔"><span class="dot" style="width:4px;height:4px"></span></button>
-      <button class="tb width active" data-w="6" title="中笔"><span class="dot" style="width:8px;height:8px"></span></button>
-      <button class="tb width" data-w="12" title="粗笔"><span class="dot" style="width:14px;height:14px"></span></button>
-    </span>
-    <span class="tb-sep"></span>
-    <button class="tb" id="btn-clear" title="清空画板">🗑️</button>
-    <button class="tb" id="btn-pass" title="穿透：把鼠标还给桌面（标注仍显示）">🖐️</button>
-  </span>
-
+  <button class="tb" id="btn-clear" title="清空画板 (Delete)">🗑️</button>
+  <button class="tb" id="btn-pass" title="穿透：把鼠标还给桌面">🖐️</button>
   <span class="tb-sep"></span>
-  <button class="tb" id="btn-expand" title="展开 / 收起更多工具">⌄</button>
   <button class="tb exit" id="btn-exit" title="退出标注 (Esc / Alt+Z)">✕</button>
 </div>
 
-<div id="tip">屏幕标注 · Ctrl+Z 撤销 · Ctrl+S 保存截图 · Esc 退出 · 工具栏可拖动</div>
+<!-- 二级浮层：工具（默认隐藏，点主栏工具按钮弹出） -->
+<div id="pop-tool" class="pop hidden">
+  <button class="pt active" data-tool="pen" title="画笔 (P)"><span>✏️</span>画笔</button>
+  <button class="pt" data-tool="highlighter" title="荧光笔 (H)"><span>🖍️</span>荧光笔</button>
+  <button class="pt" data-tool="line" title="直线 (L)"><span>╱</span>直线</button>
+  <button class="pt" data-tool="arrow" title="箭头 (A)"><span>➤</span>箭头</button>
+  <button class="pt" data-tool="rect" title="矩形 (R)"><span>▭</span>矩形</button>
+  <button class="pt" data-tool="ellipse" title="椭圆 (O)"><span>◯</span>椭圆</button>
+  <button class="pt" data-tool="text" title="文字 (T)"><span>🅣</span>文字</button>
+  <button class="pt" data-tool="eraser" title="橡皮 (E)"><span>🧽</span>橡皮</button>
+</div>
+
+<!-- 二级浮层：颜色 + 粗细 -->
+<div id="pop-color" class="pop hidden">
+  <div class="pop-row" id="color-row">
+    <button class="pc active" data-color="#ff3b30" style="background:#ff3b30" title="红 (1)"></button>
+    <button class="pc" data-color="#ffcc00" style="background:#ffcc00" title="黄 (2)"></button>
+    <button class="pc" data-color="#34c759" style="background:#34c759" title="绿 (3)"></button>
+    <button class="pc" data-color="#0a84ff" style="background:#0a84ff" title="蓝 (4)"></button>
+    <button class="pc" data-color="#ffffff" style="background:#fff" title="白 (5)"></button>
+  </div>
+  <div class="pop-row" id="width-row">
+    <button class="pw" data-w="3" title="细"><span class="dot" style="width:4px;height:4px"></span></button>
+    <button class="pw active" data-w="6" title="中"><span class="dot" style="width:8px;height:8px"></span></button>
+    <button class="pw" data-w="12" title="粗"><span class="dot" style="width:14px;height:14px"></span></button>
+  </div>
+</div>
+
+<div id="tip">屏幕标注 · 点工具/颜色弹菜单 · Ctrl+Z 撤销 · Ctrl+S 保存 · Esc 退出</div>
 <div id="toast" class="hidden"></div>
 <script src="annotate.js"></script>
 </body>
