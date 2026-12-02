@@ -211,7 +211,9 @@ cv.addEventListener('mousedown', e => {
   const [x, y] = pos(e);
   if (tool === 'text') { openTextInput(x, y); return; }
   drawing = true; sx = x; sy = y; strokePts = [[x, y]];
-  if (tool === 'pen' || tool === 'highlighter') snapshot();
+  // 所有「拖拽预览」类工具都在按下时快照（形状工具若等 mouseup 才快照，
+  // 拖拽期间 restorePreview 会恢复上一次快照 → 清空/撤销后的旧图会回来）
+  snapshot();
 });
 cv.addEventListener('mousemove', e => {
   if (!drawing) return;
@@ -231,8 +233,7 @@ cv.addEventListener('mousemove', e => {
 window.addEventListener('mouseup', e => {
   if (!drawing) return;
   drawing = false;
-  const [x, y] = pos(e);
-  if (['line','arrow','rect','ellipse'].includes(tool)) { snapshot(); drawShape(sx, sy, x, y); }
+  // 快照已在 mousedown 保存，这里直接定稿（不再重复 snapshot）
 });
 function drawShape(x1, y1, x2, y2) {
   ctx.save(); strokeStyleFor(); ctx.beginPath();
