@@ -2,6 +2,10 @@
 
 记录 GeekHub 的每次功能修改。软件内「设置 → 软件更新」可增量拉取代码更新；Releases 页提供基础包与在线安装器。
 
+## v1.0.7（52ae6e4）
+
+- **右键桌宠菜单空白**：托盘菜单原来只在启动时构建一次，刚从模型市场下载的模型不会出现在「Live2D 角色」子菜单——改为每次右键动态重建菜单；`live2dModels` 加兜底扫描（兼容 2.x 的 `model.json` 与 3.x 的 `model3.json`）
+
 ## v1.0.6（f26fa5a）
 
 - **剪贴板隐私修复**：原来每复制一次就把内容写进 `settings.json`（该文件在 `AppData\Roaming`，会随 Roaming/云同步传播到同账户的其他设备）——改为**默认不记录**（隐私优先）、用户可在「效率工具」页开启、开启后只存本机独立文件 `clipboard-history.json`（不进 settings.json）；升级时自动清理 settings.json 里的旧剪贴板数据
