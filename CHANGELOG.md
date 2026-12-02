@@ -2,6 +2,10 @@
 
 记录 GeekHub 的每次功能修改。软件内「设置 → 软件更新」可增量拉取代码更新；Releases 页提供基础包与在线安装器。
 
+## v1.0.4（aac8a39）
+
+- **文字工具修复**：透明窗口下 `<input>` 用 display 切换会丢键盘焦点，导致打不了字——改成常驻 `<textarea>`（用 opacity/size 隐藏保住焦点）+ 多次延迟 focus + 中文输入法 composition 事件（组合中的 Enter 不误提交）；输入中再点画板先落字；Esc 取消
+
 ## v1.0.3（126ced0）
 
 - **清空后画形状旧图复活**：直线/箭头/矩形/椭圆工具的快照原来在 mouseup 才保存，拖拽预览时 `restorePreview` 恢复的是清空前的旧图——改为 mousedown 时快照（Electron 实测：清空后画矩形，旧笔迹不再回来）

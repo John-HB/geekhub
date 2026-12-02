@@ -1,5 +1,5 @@
 {
-  "version": "1.0.3",
+  "version": "1.0.4",
   "name": "GeekHub",
-  "notes": "修复清空后画形状旧图复活"
+  "notes": "修复文字工具输入焦点问题"
 }
