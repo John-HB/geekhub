@@ -1,12 +1,15 @@
 // 屏幕标注（教鞭）画板：画笔/荧光笔/形状/文字/橡皮 + 撤销 + 保存 + 穿透
+// 注意：透明窗口下禁用 CSS transform（会错位鼠标命中），工具条定位/居中全部用 left/top
 const cv = document.getElementById('board');
 const ctx = cv.getContext('2d');
 const dpr = window.devicePixelRatio || 1;
+const bar = document.getElementById('toolbar');
 
 let color = '#ff3b30', width = 6, tool = 'pen';
 let drawing = false, sx = 0, sy = 0;
 let undoStack = [];
 let passMode = false;
+let exiting = false;
 
 function resize() {
   cv.width = Math.round(innerWidth * dpr);
@@ -24,6 +27,40 @@ function toast(msg, ms = 2200) {
   clearTimeout(t._t);
   t._t = setTimeout(() => t.classList.add('hidden'), ms);
 }
+
+// ---- 工具条定位（JS 居中，无 transform）----
+function centerBar() {
+  bar.style.left = Math.max(8, Math.round((innerWidth - bar.offsetWidth) / 2)) + 'px';
+}
+window.addEventListener('load', centerBar);
+setTimeout(centerBar, 0);
+
+// ---- 工具栏拖动 ----
+(function () {
+  let dragging = false, dx = 0, dy = 0;
+  const grip = document.getElementById('tb-drag');
+  grip.addEventListener('mousedown', e => {
+    dragging = true;
+    const r = bar.getBoundingClientRect();
+    dx = e.clientX - r.left; dy = e.clientY - r.top;
+    e.preventDefault(); e.stopPropagation();
+  });
+  window.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    bar.style.left = Math.max(4, Math.min(innerWidth - bar.offsetWidth - 4, e.clientX - dx)) + 'px';
+    bar.style.top = Math.max(4, Math.min(innerHeight - 44, e.clientY - dy)) + 'px';
+  });
+  window.addEventListener('mouseup', () => { dragging = false; });
+})();
+
+// ---- 展开 / 收起 ----
+document.getElementById('btn-expand').onclick = () => {
+  const more = document.getElementById('more-tools');
+  const open = more.classList.contains('hidden');
+  more.classList.toggle('hidden', !open);
+  document.getElementById('btn-expand').textContent = open ? '⌃' : '⌄';
+  centerBar();
+};
 
 // ---- 撤销栈：canvas 快照 ----
 function snapshot() {
@@ -54,21 +91,40 @@ function clearAll() {
 
 // ---- 工具条 ----
 function bindGroup(id, cb) {
-  const g = document.getElementById(id);
-  g.querySelectorAll('.tb').forEach(b => b.onclick = () => {
-    g.querySelectorAll('.tb').forEach(x => x.classList.remove('active'));
+  document.querySelectorAll('#' + id + ' .tb').forEach(b => b.onclick = () => {
+    document.querySelectorAll('#' + id + ' .tb').forEach(x => x.classList.remove('active'));
     b.classList.add('active');
     cb(b);
   });
 }
-bindGroup('color-group', b => color = b.dataset.color);
+document.querySelectorAll('#quick-colors .tb, #more-tools .tb.color').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('#quick-colors .tb, #more-tools .tb.color').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    color = b.dataset.color;
+  };
+});
 bindGroup('width-group', b => width = +b.dataset.w);
-bindGroup('tool-group', b => tool = b.dataset.tool);
+document.querySelectorAll('#tool-group .tb, #more-tools .tb.tool').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('.tb.tool').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    tool = b.dataset.tool;
+  };
+});
 
 document.getElementById('btn-undo').onclick = undo;
 document.getElementById('btn-clear').onclick = clearAll;
-document.getElementById('btn-exit').onclick = () => window.api.close();
+
+// ---- 保存 ----
+async function saveShot() {
+  const r = await window.api.save();
+  if (r.error) return toast('保存失败: ' + r.error);
+  toast('已保存: ' + r.file);
+}
 document.getElementById('btn-save').onclick = saveShot;
+
+// ---- 穿透（仅按钮切换，避免快捷键误触）----
 document.getElementById('btn-pass').onclick = async () => {
   passMode = !passMode;
   await window.api.passthrough(passMode);
@@ -77,11 +133,15 @@ document.getElementById('btn-pass').onclick = async () => {
   toast(passMode ? '已穿透：鼠标还给桌面（标注仍显示）' : '已恢复画板交互');
 };
 
-async function saveShot() {
-  const r = await window.api.save();
-  if (r.error) return toast('保存失败: ' + r.error);
-  toast('已保存: ' + r.file);
+// ---- 退出：click + mousedown 双保险，结果确认 ----
+async function exitAnnotate() {
+  if (exiting) return;
+  exiting = true;
+  try { await window.api.close(); } catch (e) { exiting = false; toast('退出失败，请按 Esc 重试'); }
 }
+const bx = document.getElementById('btn-exit');
+bx.addEventListener('mousedown', e => { e.stopPropagation(); });
+bx.onclick = exitAnnotate;
 
 // ---- 绘图 ----
 function pos(e) { return [e.clientX, e.clientY]; }
@@ -119,7 +179,6 @@ cv.addEventListener('mousedown', e => {
     strokeStyleFor();
     ctx.beginPath(); ctx.moveTo(x, y);
   }
-  // 形状工具在 mouseup 时统一定稿
 });
 
 cv.addEventListener('mousemove', e => {
@@ -134,7 +193,6 @@ cv.addEventListener('mousemove', e => {
     ctx.beginPath(); ctx.arc(x, y, width * 2.5, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   } else {
-    // 形状：恢复快照 → 重画预览
     shapePreviewRestore();
     drawShape(sx, sy, x, y);
   }
@@ -188,8 +246,9 @@ function openTextInput(x, y) {
   setTimeout(() => ti.focus(), 30);
 }
 ti.addEventListener('keydown', e => {
-  if (e.key === 'Enter') { commitText(); }
-  else if (e.key === 'Escape') { ti.style.display = 'none'; }
+  if (e.key === 'Enter') commitText();
+  else if (e.key === 'Escape') ti.style.display = 'none';
+  e.stopPropagation();
 });
 ti.addEventListener('blur', () => { if (ti.style.display === 'block') commitText(); });
 function commitText() {
@@ -207,11 +266,13 @@ function commitText() {
 
 // ---- 快捷键 ----
 window.addEventListener('keydown', e => {
+  if (ti.style.display === 'block') return;
   if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
   else if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); saveShot(); }
-  else if (e.key === 'Escape') { if (ti.style.display !== 'block') window.api.close(); }
+  else if (e.key === 'Escape') { e.preventDefault(); exitAnnotate(); }
+  else if (e.key === 'Delete') { e.preventDefault(); clearAll(); }
   else if (!e.ctrlKey && '12345'.includes(e.key)) {
-    const b = document.querySelectorAll('#color-group .tb')[+e.key - 1];
+    const b = document.querySelectorAll('#quick-colors .tb, #more-tools .tb.color')[+e.key - 1];
     if (b) b.click();
   }
   else if (!e.ctrlKey && e.key.toLowerCase() === 'p') document.querySelector('[data-tool="pen"]').click();
@@ -222,7 +283,6 @@ window.addEventListener('keydown', e => {
   else if (!e.ctrlKey && e.key.toLowerCase() === 'o') document.querySelector('[data-tool="ellipse"]').click();
   else if (!e.ctrlKey && e.key.toLowerCase() === 't') document.querySelector('[data-tool="text"]').click();
   else if (!e.ctrlKey && e.key.toLowerCase() === 'e') document.querySelector('[data-tool="eraser"]').click();
-  else if (!e.ctrlKey && e.key.toLowerCase() === 'x') document.getElementById('btn-pass').click();
 });
 
 // 顶部提示淡出

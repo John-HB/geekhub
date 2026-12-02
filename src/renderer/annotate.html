@@ -10,22 +10,24 @@
 <input id="text-input" class="hidden" placeholder="输入文字，回车确认 / Esc 取消">
 
 <div id="toolbar">
-  <span class="tb-group" id="color-group">
+  <!-- 拖柄 -->
+  <span class="tb drag" id="tb-drag" title="拖动工具栏">⠿</span>
+  <span class="tb-sep"></span>
+
+  <!-- 常用组（默认显示） -->
+  <button class="tb tool active" data-tool="pen" title="画笔 (P)">✏️</button>
+  <span id="quick-colors">
     <button class="tb color active" data-color="#ff3b30" style="background:#ff3b30" title="红 (1)"></button>
     <button class="tb color" data-color="#ffcc00" style="background:#ffcc00" title="黄 (2)"></button>
     <button class="tb color" data-color="#34c759" style="background:#34c759" title="绿 (3)"></button>
     <button class="tb color" data-color="#0a84ff" style="background:#0a84ff" title="蓝 (4)"></button>
-    <button class="tb color" data-color="#ffffff" style="background:#fff" title="白 (5)"></button>
   </span>
-  <span class="tb-sep"></span>
-  <span class="tb-group" id="width-group">
-    <button class="tb width" data-w="3" title="细笔"><span class="dot" style="width:5px;height:5px"></span></button>
-    <button class="tb width active" data-w="6" title="中笔"><span class="dot" style="width:9px;height:9px"></span></button>
-    <button class="tb width" data-w="12" title="粗笔"><span class="dot" style="width:15px;height:15px"></span></button>
-  </span>
-  <span class="tb-sep"></span>
-  <span class="tb-group" id="tool-group">
-    <button class="tb tool active" data-tool="pen" title="画笔 (P)">✏️</button>
+  <button class="tb" id="btn-undo" title="撤销 (Ctrl+Z)">↩</button>
+  <button class="tb" id="btn-save" title="保存截图 (Ctrl+S)">💾</button>
+
+  <!-- 展开组（点击 ⌄ 显示） -->
+  <span id="more-tools" class="hidden">
+    <span class="tb-sep"></span>
     <button class="tb tool" data-tool="highlighter" title="荧光笔 (H)">🖍️</button>
     <button class="tb tool" data-tool="line" title="直线 (L)">╱</button>
     <button class="tb tool" data-tool="arrow" title="箭头 (A)">➤</button>
@@ -33,17 +35,24 @@
     <button class="tb tool" data-tool="ellipse" title="椭圆 (O)">◯</button>
     <button class="tb tool" data-tool="text" title="文字 (T)">🅣</button>
     <button class="tb tool" data-tool="eraser" title="橡皮 (E)">🧽</button>
+    <button class="tb color" data-color="#ffffff" style="background:#fff" title="白 (5)"></button>
+    <span class="tb-sep"></span>
+    <span id="width-group">
+      <button class="tb width" data-w="3" title="细笔"><span class="dot" style="width:4px;height:4px"></span></button>
+      <button class="tb width active" data-w="6" title="中笔"><span class="dot" style="width:8px;height:8px"></span></button>
+      <button class="tb width" data-w="12" title="粗笔"><span class="dot" style="width:14px;height:14px"></span></button>
+    </span>
+    <span class="tb-sep"></span>
+    <button class="tb" id="btn-clear" title="清空画板">🗑️</button>
+    <button class="tb" id="btn-pass" title="穿透：把鼠标还给桌面（标注仍显示）">🖐️</button>
   </span>
+
   <span class="tb-sep"></span>
-  <button class="tb" id="btn-undo" title="撤销 (Ctrl+Z)">↩️</button>
-  <button class="tb" id="btn-clear" title="清空">🗑️</button>
-  <span class="tb-sep"></span>
-  <button class="tb" id="btn-save" title="保存截图 (Ctrl+S)">💾</button>
-  <button class="tb" id="btn-pass" title="穿透：把鼠标还给桌面 (X)">🖐️</button>
+  <button class="tb" id="btn-expand" title="展开 / 收起更多工具">⌄</button>
   <button class="tb exit" id="btn-exit" title="退出标注 (Esc / Alt+Z)">✕</button>
 </div>
 
-<div id="tip">进入屏幕标注 · 画笔画形状写字圈点 · Ctrl+Z 撤销 · Ctrl+S 保存截图 · Esc 退出</div>
+<div id="tip">屏幕标注 · Ctrl+Z 撤销 · Ctrl+S 保存截图 · Esc 退出 · 工具栏可拖动</div>
 <div id="toast" class="hidden"></div>
 <script src="annotate.js"></script>
 </body>
