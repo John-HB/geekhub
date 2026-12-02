@@ -45,7 +45,9 @@ let autoSwitchWindow = null;        // 分组管理窗口
 let searchWindow = null;            // 全局搜索窗口
 let drawerWindow = null;            // 桌面悬浮抽屉窗口
 let monitorWindow = null;           // 系统监控悬浮窗
-let clipboardHistory = [];          // 剪贴板历史
+let clipboardHistory = [];          // 剪贴板历史（仅本地独立文件，不进 settings.json）
+const CLIP_FILE = path.join(app.getPath('userData'), 'clipboard-history.json');
+let clipboardWatchEnabled = false;  // 隐私优先：默认不记录剪贴板（用户可在设置页开启）
 let noteWindow = null;              // 便签窗口
 let noteText = '';                  // 便签内容
 let dailyData = { lastCheckin: '', streak: 0, tasks: {}, taskDate: '' };  // 签到与每日任务
@@ -81,7 +83,15 @@ function loadSettings() {
     if (typeof s.drawerRoot === 'string') drawerRoot = s.drawerRoot;
     if (typeof s.petFps === 'number') petFps = s.petFps;
     if (s.customNames && typeof s.customNames === 'object') Object.assign(MODEL_NAMES, s.customNames);
-    if (Array.isArray(s.clipboardHistory)) clipboardHistory = s.clipboardHistory.slice(0, 100);
+    if (typeof s.clipboardWatch === 'boolean') clipboardWatchEnabled = s.clipboardWatch;
+    // 迁移：旧版把剪贴板内容写进了 settings.json（会随 Roaming/同步目录跨设备传播）→ 清除
+    if (Array.isArray(s.clipboardHistory) && s.clipboardHistory.length) {
+      try {
+        const sj = JSON.parse(fs.readFileSync(SETTINGS, 'utf-8'));
+        delete sj.clipboardHistory;
+        fs.writeFileSync(SETTINGS, JSON.stringify(sj));
+      } catch (e) {}
+    }
     if (typeof s.noteText === 'string') noteText = s.noteText;
     if (typeof s.coins === 'number') coins = s.coins;
     if (s.inventory && typeof s.inventory === 'object') inventory = s.inventory;
@@ -120,8 +130,8 @@ function saveSettings() {
   try { fs.writeFileSync(SETTINGS, JSON.stringify({
     petTheme, uiTheme, petMode, live2dModel, live2dSize, followSpeed, eyeSpeed,
     followMouse: phys.follow, favorites, switchGroups, switchGroup, petRunMode,
-    switchInterval, petGrowth, petBond, clipboardHistory, noteText, dailyData,
-    coins, inventory, workState, bagSlots,
+    switchInterval, petGrowth, petBond, noteText, dailyData,
+    coins, inventory, workState, bagSlots, clipboardWatch: clipboardWatchEnabled,
     outfitFamilies: OUTFIT_FAMILIES, customNames: MODEL_NAMES, desktopGroups, desktopItemMap, drawerStyle, drawerRoot, petFps,
     levelSystem: levelSystemKey, updateCommit, autoUpdateCheck
   })); } catch (e) {}
@@ -203,18 +213,27 @@ function sysSnapshot() {
 }
 let _sysTimer = null;
 let _clipTimer = null;
+function saveClipboardHistory() {
+  try { fs.writeFileSync(CLIP_FILE, JSON.stringify(clipboardHistory)); } catch (e) {}
+}
+function loadClipboardHistory() {
+  try {
+    const v = JSON.parse(fs.readFileSync(CLIP_FILE, 'utf-8'));
+    if (Array.isArray(v)) clipboardHistory = v.slice(0, 100);
+  } catch (e) {}
+}
 function startClipboardWatch() {
   if (_clipTimer) return;
   let last = clipboard.readText();
   _clipTimer = setInterval(() => {
     try {
+      if (!clipboardWatchEnabled) return;   // 默认不记录
       const text = clipboard.readText();
       if (text && text !== last && text.length < 100000) {
         last = text;
-        const item = { text, ts: Date.now() };
-        clipboardHistory.unshift(item);
+        clipboardHistory.unshift({ text, ts: Date.now() });
         if (clipboardHistory.length > 100) clipboardHistory.length = 100;
-        saveSettings();
+        saveClipboardHistory();   // 独立文件，不写 settings.json
       }
     } catch (e) {}
   }, 1000);
@@ -2197,6 +2216,7 @@ if (!app.requestSingleInstanceLock()) {
     registerGlobalShortcut();
     startSysMonitor();
     startWorkLoop();
+    loadClipboardHistory();       // 剪贴板历史从独立本地文件读取
     startClipboardWatch();
     createMainWindow();
     showBall(true);          // 桌宠出现在右下角
@@ -2936,7 +2956,9 @@ ipcMain.handle('annotate-save', async () => {
 
 ipcMain.handle('clip-list', () => clipboardHistory);
 ipcMain.handle('clip-copy', (event, text) => { clipboard.writeText(text); return { ok: true }; });
-ipcMain.handle('clip-clear', () => { clipboardHistory = []; saveSettings(); return { ok: true }; });
+ipcMain.handle('clip-clear', () => { clipboardHistory = []; saveClipboardHistory(); return { ok: true }; });
+ipcMain.handle('clip-watch-get', () => clipboardWatchEnabled);
+ipcMain.handle('clip-watch-set', (event, on) => { clipboardWatchEnabled = !!on; saveSettings(); return { ok: true }; });
 // ===== 桌面整理 =====
 function desktopPaths() {
   const dirs = [];

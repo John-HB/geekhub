@@ -900,6 +900,16 @@ $('#desk-native').onchange = async (e) => {
 
 async function refreshClipboard() {
   try {
+    // 记录开关（默认关闭）
+    const chk = $('#clip-watch');
+    if (chk) {
+      chk.checked = await window.api.clipWatchGet();
+      chk.onchange = async () => {
+        await window.api.clipWatchSet(chk.checked);
+        toast(chk.checked ? '已开启剪贴板记录（仅存本机）' : '已关闭剪贴板记录');
+        refreshClipboard();
+      };
+    }
     const list = await window.api.clipList();
     const box = $('#clip-list');
     if (!box) return;

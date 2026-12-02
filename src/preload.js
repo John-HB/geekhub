@@ -59,6 +59,8 @@ contextBridge.exposeInMainWorld('api', {
   clipList: () => ipcRenderer.invoke('clip-list'),
   clipCopy: (text) => ipcRenderer.invoke('clip-copy', text),
   clipClear: () => ipcRenderer.invoke('clip-clear'),
+  clipWatchGet: () => ipcRenderer.invoke('clip-watch-get'),
+  clipWatchSet: (on) => ipcRenderer.invoke('clip-watch-set', on),
   noteOpen: () => ipcRenderer.invoke('note-open'),
   petState: () => ipcRenderer.invoke('pet-state'),
   petInteract: (kind, arg) => ipcRenderer.invoke('pet-interact', kind, arg),

@@ -308,7 +308,8 @@
       <h2>效率工具</h2>
       <div class="eff-card">
         <div class="eff-head"><h3>📋 剪贴板历史</h3><button class="ghost-btn" id="clip-clear">清空历史</button></div>
-        <p class="tip">自动记录复制的文本（最多 100 条），点击任意一条即可重新复制。</p>
+        <p class="tip">默认不记录（隐私优先）。开启后只保存在本机独立文件，不随设置同步。最多 100 条。</p>
+        <label class="desk-switch" style="margin-bottom:6px"><input type="checkbox" id="clip-watch"> 记录剪贴板历史（仅本机）</label>
         <div id="clip-list" class="clip-list"></div>
       </div>
       <div class="eff-card">
