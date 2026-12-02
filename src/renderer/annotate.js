@@ -157,11 +157,42 @@ bx.onclick = exitAnnotate;
 
 // ---- 绘图 ----
 function pos(e) { return [e.clientX, e.clientY]; }
+let strokePts = [];   // 当前笔画的点集（用于整条重绘，避免荧光多层逐段叠加出接缝）
 function strokeStyleFor() {
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.strokeStyle = color;
-  ctx.lineWidth = tool === 'highlighter' ? width * 3.2 : width;
-  ctx.globalAlpha = tool === 'highlighter' ? 0.35 : 1;
+  ctx.lineWidth = width;
+  ctx.globalAlpha = 1;
+}
+// 真正的荧光笔：宽淡光晕 + 中层 + 细亮核心，lighter 混合让颜色发光
+function drawHighlighter(pts) {
+  if (pts.length < 2) return;
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.globalCompositeOperation = 'lighter';
+  const layers = [
+    { w: width * 6.5, a: 0.10 },   // 外围柔光晕
+    { w: width * 4.2, a: 0.16 },   // 中层
+    { w: width * 2.4, a: 0.26 }    // 亮芯
+  ];
+  for (const L of layers) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.lineWidth = L.w;
+    ctx.globalAlpha = L.a;
+    ctx.strokeStyle = color;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawPen(pts) {
+  if (pts.length < 2) return;
+  ctx.save(); strokeStyleFor();
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.stroke(); ctx.restore();
 }
 function restorePreview() {
   const url = undoStack[undoStack.length - 1];
@@ -178,16 +209,17 @@ cv.addEventListener('mousedown', e => {
   closePops();
   const [x, y] = pos(e);
   if (tool === 'text') { openTextInput(x, y); return; }
-  drawing = true; sx = x; sy = y;
-  if (tool === 'pen' || tool === 'highlighter') {
-    snapshot(); strokeStyleFor(); ctx.beginPath(); ctx.moveTo(x, y);
-  }
+  drawing = true; sx = x; sy = y; strokePts = [[x, y]];
+  if (tool === 'pen' || tool === 'highlighter') snapshot();
 });
 cv.addEventListener('mousemove', e => {
   if (!drawing) return;
   const [x, y] = pos(e);
   if (tool === 'pen' || tool === 'highlighter') {
-    strokeStyleFor(); ctx.lineTo(x, y); ctx.stroke();
+    strokePts.push([x, y]);
+    // 整条笔画重绘：先恢复快照，再画完整笔迹（荧光多层不会在接缝处叠深）
+    restorePreview();
+    if (tool === 'highlighter') drawHighlighter(strokePts); else drawPen(strokePts);
   } else if (tool === 'eraser') {
     ctx.save(); ctx.globalCompositeOperation = 'destination-out';
     ctx.beginPath(); ctx.arc(x, y, width * 2.5, 0, Math.PI * 2); ctx.fill(); ctx.restore();
