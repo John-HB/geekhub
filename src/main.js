@@ -139,10 +139,19 @@ function saveSettings() {
 // 列出可用的 Live2D 角色（assets/live2d 下带 model3.json 的目录）
 function live2dModels() {
   try {
-    return fs.readdirSync(path.join(RES, 'assets', 'live2d'), { withFileTypes: true })
-      .filter(e => e.isDirectory())
-      .filter(e => !!findModelFile(e.name))
-      .map(e => e.name).sort();
+    const dir = path.join(RES, 'assets', 'live2d');
+    const all = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory() && !e.name.startsWith('.'));
+    const models = all.filter(e => !!findModelFile(e.name)).map(e => e.name).sort();
+    // 兜底：若 findModelFile 因文件名格式差异扫不到，但目录里确实有 model json，仍展示
+    if (!models.length && all.length) {
+      for (const e of all) {
+        try {
+          if (fs.readdirSync(path.join(dir, e.name)).some(f => f.endsWith('.json'))) models.push(e.name);
+        } catch (x) {}
+      }
+      models.sort();
+    }
+    return models.length ? models : ['Hiyori'];
   } catch (e) { return ['Hiyori']; }
 }
 const MODEL_NAMES = {
@@ -2196,6 +2205,10 @@ function createTray() {
   tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
   tray.setToolTip('GeekHub · 工具聚合平台\n左键显示主窗口  右键菜单');
   tray.setContextMenu(buildTrayMenu());
+  // 每次右键重新构建菜单：模型/装扮等可能刚从市场下载，静态菜单会空白/过期
+  tray.on('right-click', () => {
+    try { tray.popUpContextMenu(buildTrayMenu()); } catch (e) {}
+  });
   tray.on('click', showMainWindow);
   tray.on('double-click', showMainWindow);
 }
