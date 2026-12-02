@@ -1,0 +1,45 @@
+html, body { margin:0; padding:0; width:100vw; height:100vh; overflow:hidden; background:transparent; }
+#board { position:fixed; inset:0; cursor:crosshair; }
+.hidden { display:none !important; }
+
+/* 工具条：顶部居中悬浮 */
+#toolbar {
+  position:fixed; top:10px; left:50%; transform:translateX(-50%);
+  display:flex; align-items:center; gap:4px; padding:6px 10px;
+  background:rgba(28,30,34,.88); border:1px solid rgba(255,255,255,.14);
+  border-radius:12px; box-shadow:0 6px 24px rgba(0,0,0,.45); z-index:10;
+  user-select:none; -webkit-app-region:no-drag;
+}
+.tb {
+  width:34px; height:32px; border:none; border-radius:8px; background:transparent;
+  color:#e8e8e8; font-size:15px; cursor:pointer; display:flex; align-items:center; justify-content:center;
+  font-family:inherit; transition:background .12s;
+}
+.tb:hover { background:rgba(255,255,255,.14); }
+.tb.active { background:rgba(10,132,255,.5); }
+.tb.color { width:22px; height:22px; border-radius:50%; border:2px solid transparent; }
+.tb.color.active { border-color:#fff; }
+.tb .dot { display:block; background:currentColor; border-radius:50%; }
+.tb.exit { background:#e5645f22; color:#ff8d88; }
+.tb.exit:hover { background:#e5645f55; }
+.tb-sep { width:1px; height:22px; background:rgba(255,255,255,.18); margin:0 3px; }
+
+#tip {
+  position:fixed; bottom:14px; left:50%; transform:translateX(-50%);
+  font-size:12px; color:#fff; background:rgba(28,30,34,.8);
+  padding:6px 14px; border-radius:10px; z-index:10; pointer-events:none;
+  transition:opacity 1s; opacity:1;
+}
+#tip.fade { opacity:0; }
+
+#text-input {
+  position:fixed; z-index:12; display:none;
+  font-size:20px; color:#ff3b30; background:rgba(255,255,255,.92);
+  border:1px dashed #ff3b30; border-radius:6px; padding:4px 8px; outline:none;
+  font-family:'Microsoft YaHei', sans-serif;
+}
+#toast {
+  position:fixed; bottom:52px; left:50%; transform:translateX(-50%);
+  background:rgba(28,30,34,.92); color:#fff; font-size:13px;
+  padding:8px 18px; border-radius:10px; z-index:20; pointer-events:none;
+}

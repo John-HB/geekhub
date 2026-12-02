@@ -1100,6 +1100,8 @@ try {
     updButtons('available');
   });
 } catch (e) {}
+// 主进程推送的提示（如退出屏幕标注）
+try { if (window.api.onToast) window.api.onToast(m => toast(m)); } catch (e) {}
 
 // 打开选择器/分组窗口后刷新
 window.addEventListener('focus', () => { if (!document.getElementById('page-pet').classList.contains('page-hidden')) refreshGrowth(); });

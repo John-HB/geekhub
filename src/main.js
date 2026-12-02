@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage, screen, globalShortcut, clipboard, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage, screen, globalShortcut, clipboard, dialog, desktopCapturer } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -1229,6 +1229,12 @@ function registerGlobalShortcut() {
     const ok = globalShortcut.register('Ctrl+Alt+Space', toggleSearchWindow);
     if (!ok) console.warn('[GeekHub] Ctrl+Alt+Space 注册失败（可能被占用）');
   } catch (e) { console.warn('[GeekHub] 快捷键注册异常:', e.message); }
+  try {
+    const ok2 = globalShortcut.register('Alt+Z', () => {
+      try { toggleAnnotate(); } catch (e) { console.warn('[GeekHub] 标注切换失败:', e.message); }
+    });
+    if (!ok2) console.warn('[GeekHub] Alt+Z 注册失败（可能被占用）');
+  } catch (e) { console.warn('[GeekHub] 快捷键注册异常:', e.message); }
 }
 
 function openGroupManager() {
@@ -2017,6 +2023,7 @@ function setUiTheme(name) {
 function buildTrayMenu() {
   return Menu.buildFromTemplate([
     { label: '显示主窗口', click: showMainWindow },
+    { label: '屏幕标注（教鞭）Alt+Z', click: () => { try { toggleAnnotate(); } catch (e) {} } },
     { label: '隐藏到悬浮球', click: () => { if (mainWindow) mainWindow.hide(); showBall(); } },
     {
       label: '跟随鼠标', type: 'checkbox', checked: phys.follow,
@@ -2335,6 +2342,8 @@ ipcMain.on('ball-menu', () => {
       ]
     }] : []),
     { type: 'separator' },
+    { label: '屏幕标注（教鞭）Alt+Z', click: () => { try { toggleAnnotate(); } catch (e) {} } },
+    { type: 'separator' },
     { label: '退出', click: () => { quitting = true; app.quit(); } }
   ]);
   m.popup({ window: ballWindow });
@@ -2585,25 +2594,87 @@ ipcMain.handle('toolmarket-preview', async (event, args) => {
     return { md: buf.toString('utf-8') };
   } catch (e) { return { error: e.message }; }
 });
+// 分类 zip 下载+解压（jsDelivr 屏蔽 exe 单文件，zip 不受限；zip 内路径 = <分类>/<工具>/<文件>）
+const _pkgCache = new Map();   // category -> 临时 zip 路径（复用避免重复下载）
+function unzipWithPowerShell(zipPath, destDir) {
+  return new Promise((resolve) => {
+    const ps = `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${destDir.replace(/'/g, "''")}' -Force`;
+    const { execFile } = require('child_process');
+    execFile('powershell', ['-NoProfile', '-Command', ps], { timeout: 300000 }, (err) => resolve(err ? err.message : null));
+  });
+}
+async function ensureCategoryPackage(category, onProgress) {
+  if (_pkgCache.has(category)) {
+    const p = _pkgCache.get(category);
+    if (fs.existsSync(p)) return p;
+    _pkgCache.delete(category);
+  }
+  const cat = await toolCatalog();
+  const meta = (cat.catalog || []).find(c => c.category === category);
+  const pkgPath = (meta && meta.package) || ('packages/' + category + '.zip');
+  const enc = encodeURI(pkgPath);
+  let buf = null;
+  for (const u of [
+    'https://cdn.jsdelivr.net/gh/John-HB/geekhub-tools@main/' + enc,
+    TOOL_REPO_RAW + enc
+  ]) {
+    try { buf = await httpsGet(u, 600000); if (buf && buf.length > 0) break; } catch (e) {}
+  }
+  if (!buf) {
+    // 兜底：API blob（大文件走 sha）
+    try {
+      const j = JSON.parse((await httpsGet(TOOL_REPO_API + enc, 60000)).toString('utf-8'));
+      if (j.content) buf = Buffer.from(j.content.replace(/\s/g, ''), 'base64');
+      else if (j.sha) {
+        const b = JSON.parse((await httpsGet('https://api.github.com/repos/John-HB/geekhub-tools/git/blobs/' + j.sha, 300000)).toString('utf-8'));
+        if (b.content) buf = Buffer.from(b.content.replace(/\s/g, ''), 'base64');
+      }
+    } catch (e) {}
+  }
+  if (!buf) throw new Error('分类包下载失败: ' + category);
+  const tmp = path.join(os.tmpdir(), 'geekhub-pkg-' + Buffer.from(category).toString('hex').slice(0, 40) + '.zip');
+  fs.writeFileSync(tmp, buf);
+  _pkgCache.set(category, tmp);
+  if (onProgress) onProgress();
+  return tmp;
+}
 ipcMain.handle('toolmarket-install', async (event, args) => {
   try {
     const { category, dir, exe } = args || {};
     if (!category || !dir) return { error: '参数不全' };
-    // 取该工具目录的文件列表（API 列目录，排除 logs）
-    const api = TOOL_REPO_API + encodeURI('tools/' + category + '/' + dir);
-    const buf = await httpsGet(api, 30000);
-    const files = JSON.parse(buf.toString('utf-8'));
-    if (!Array.isArray(files)) throw new Error('无法读取工具文件列表');
-    const dst = path.join(toolLocalRoot(), category, dir);
-    fs.mkdirSync(dst, { recursive: true });
-    let n = 0;
-    for (const f of files) {
-      if (f.type !== 'file' || f.name === 'logs' || f.size > 200 * 1024 * 1024) continue;
-      const data = await toolDownload('tools/' + category + '/' + dir + '/' + f.name, f);
-      fs.writeFileSync(path.join(dst, f.name), data);
-      n++;
+    // 分类 zip 通道：下载→解压到临时→提取该工具目录（exe 走 zip 分发，不受 jsDelivr 屏蔽）
+    const pkg = await ensureCategoryPackage(category);
+    const extractTo = path.join(os.tmpdir(), 'geekhub-pkg-x-' + Buffer.from(category + '/' + dir).toString('hex').slice(0, 40));
+    fs.rmSync(extractTo, { recursive: true, force: true });
+    fs.mkdirSync(extractTo, { recursive: true });
+    const err = await unzipWithPowerShell(pkg, extractTo);
+    const src = path.join(extractTo, category, dir);
+    if (err || !fs.existsSync(src)) {
+      // zip 通道失败 → 回退旧逐文件模式
+      const api = TOOL_REPO_API + encodeURI('tools/' + category + '/' + dir);
+      const buf = await httpsGet(api, 30000);
+      const files = JSON.parse(buf.toString('utf-8'));
+      if (!Array.isArray(files)) throw new Error('无法读取工具文件列表');
+      const dst = path.join(toolLocalRoot(), category, dir);
+      fs.mkdirSync(dst, { recursive: true });
+      let n = 0;
+      for (const f of files) {
+        if (f.type !== 'file' || f.name === 'logs' || f.size > 200 * 1024 * 1024) continue;
+        const data = await toolDownload('tools/' + category + '/' + dir + '/' + f.name, f);
+        fs.writeFileSync(path.join(dst, f.name), data);
+        n++;
+      }
+      try { fs.rmSync(extractTo, { recursive: true, force: true }); } catch (e) {}
+      try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('tools-changed'); } catch (e) {}
+      return { ok: true, files: n, path: dst };
     }
-    // refresh 主界面工具列表
+    // zip 内 = <分类>/<工具>/... → 拷贝到 tools 根
+    const dst = path.join(toolLocalRoot(), category, dir);
+    fs.rmSync(dst, { recursive: true, force: true });
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.cpSync(src, dst, { recursive: true });
+    try { fs.rmSync(extractTo, { recursive: true, force: true }); } catch (e) {}
+    const n = (() => { let c = 0; const walk = d => fs.readdirSync(d, { withFileTypes: true }).forEach(e => { if (e.isDirectory()) walk(path.join(d, e.name)); else c++; }); walk(dst); return c; })();
     try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('tools-changed'); } catch (e) {}
     return { ok: true, files: n, path: dst };
   } catch (e) { return { error: e.message }; }
@@ -2706,6 +2777,54 @@ function startAutoUpdateCheck() {
   setTimeout(run, 60 * 1000);
   setInterval(run, 6 * 3600 * 1000);
 }
+
+// ===== 屏幕标注（教鞭模式）：全屏透明画板，Alt+Z 开关，可勾画写字圈点并保存 =====
+let annotateWin = null;
+function toggleAnnotate() {
+  if (annotateWin && !annotateWin.isDestroyed()) { annotateWin.close(); return; }
+  const disp = screen.getPrimaryDisplay();
+  annotateWin = new BrowserWindow({
+    x: disp.bounds.x, y: disp.bounds.y,
+    width: disp.bounds.width, height: disp.bounds.height,
+    frame: false, transparent: true, resizable: false, movable: false,
+    alwaysOnTop: true, skipTaskbar: true, hasShadow: false,
+    enableLargerThanScreen: true,
+    webPreferences: { preload: path.join(__dirname, 'annotate-preload.js'), contextIsolation: true }
+  });
+  annotateWin.setAlwaysOnTop(true, 'screen-saver');
+  annotateWin.setMenu(null);
+  annotateWin.loadFile(path.join(RES, 'annotate.html'));
+  annotateWin.on('closed', () => {
+    annotateWin = null;
+    try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('toast', '已退出屏幕标注'); } catch (e) {}
+  });
+  // 显示后在窗口内提示操作方式（由渲染层 toast）
+}
+ipcMain.handle('annotate-close', () => { if (annotateWin) annotateWin.close(); return { ok: true }; });
+// 鼠标穿透切换：true = 把鼠标还给桌面（画板仍显示），false = 恢复画板交互
+ipcMain.handle('annotate-passthrough', (event, on) => {
+  if (annotateWin && !annotateWin.isDestroyed()) annotateWin.setIgnoreMouseEvents(!!on, { forward: true });
+  return { ok: true };
+});
+// 保存：desktopCapturer 截当前屏幕（含标注内容）→ 桌面/GeekHub标注/标注_时间.png
+ipcMain.handle('annotate-save', async () => {
+  try {
+    const disp = screen.getPrimaryDisplay();
+    const cap = { types: ['screen'], thumbnailSize: {
+      width: Math.round(disp.bounds.width * disp.scaleFactor),
+      height: Math.round(disp.bounds.height * disp.scaleFactor)
+    } };
+    const sources = await desktopCapturer.getSources(cap);
+    if (!sources.length) throw new Error('屏幕捕获失败');
+    const dir = path.join(app.getPath('desktop'), 'GeekHub标注');
+    fs.mkdirSync(dir, { recursive: true });
+    const ts = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const file = path.join(dir, `标注_${ts.getFullYear()}${pad(ts.getMonth() + 1)}${pad(ts.getDate())}_${pad(ts.getHours())}${pad(ts.getMinutes())}${pad(ts.getSeconds())}.png`);
+    fs.writeFileSync(file, sources[0].thumbnail.toPNG());
+    return { ok: true, file };
+  } catch (e) { return { error: e.message }; }
+});
 
 ipcMain.handle('clip-list', () => clipboardHistory);
 ipcMain.handle('clip-copy', (event, text) => { clipboard.writeText(text); return { ok: true }; });
