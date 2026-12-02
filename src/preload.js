@@ -80,6 +80,8 @@ contextBridge.exposeInMainWorld('api', {
   updaterAutoSet: (v) => ipcRenderer.invoke('updater-auto-set', v),
   onUpdateAvailable: (cb) => ipcRenderer.on('update-available', (e, d) => cb(d)),
   onToast: (cb) => ipcRenderer.on('toast', (e, msg) => cb(msg)),
+  onGotoUpdate: (cb) => ipcRenderer.on('goto-update', () => cb()),
+  updaterState: () => ipcRenderer.invoke('updater-state'),
   annotateClose: () => ipcRenderer.invoke('annotate-close'),
   annotateSave: () => ipcRenderer.invoke('annotate-save'),
   annotatePassthrough: (on) => ipcRenderer.invoke('annotate-passthrough', on),

@@ -1066,6 +1066,7 @@ $upd('btn-upd-check').onclick = async () => {
   } else {
     $upd('upd-tip').textContent = `已是最新版本（${r.current.slice(0, 7)}）。`;
     updButtons('idle');
+    showUpdateDot(false);
   }
 };
 $upd('btn-upd-apply').onclick = async () => {
@@ -1094,13 +1095,24 @@ $upd('btn-upd-restart').onclick = () => window.api.updaterRestart();
     chk.onchange = async () => { await window.api.updaterAutoSet(chk.checked); toast(chk.checked ? '已开启自动检查更新' : '已关闭自动检查更新'); };
   } catch (e) {}
 })();
-// 后台自动检查发现新版本 → 轻提示（不自动下载）
+// 后台自动检查发现新版本 → 弹窗+红点角标（不自动下载）
+function showUpdateDot(on) {
+  try { const dot = document.getElementById('update-dot'); if (dot) dot.classList.toggle('hidden', !on); } catch (e) {}
+}
 try {
   window.api.onUpdateAvailable(r => {
+    showUpdateDot(true);
     toast(`发现新版本：${r.changed}/${r.total} 个文件有变化，设置页可一键更新`);
     $upd('upd-tip').textContent = `发现新版本（${r.latest.slice(0, 7)}），${r.changed}/${r.total} 个文件有变化，只需下载这几个。`;
     updButtons('available');
   });
+  // 对话框点「现在更新」/ 托盘点更新 → 切到设置页并自动触发检查
+  window.api.onGotoUpdate(() => {
+    switchPage('settings');
+    $upd('btn-upd-check').click();
+  });
+  // 启动时读取已有更新状态（弹窗可能在上次会话已弹过）
+  window.api.updaterState().then(s => { if (s && s.hasUpdate) showUpdateDot(true); }).catch(() => {});
 } catch (e) {}
 // 主进程推送的提示（如退出屏幕标注）
 try { if (window.api.onToast) window.api.onToast(m => toast(m)); } catch (e) {}

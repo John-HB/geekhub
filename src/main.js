@@ -2023,6 +2023,10 @@ function setUiTheme(name) {
 function buildTrayMenu() {
   return Menu.buildFromTemplate([
     { label: '显示主窗口', click: showMainWindow },
+    ...(_hasUpdate ? [{ label: '🆕 有新版本可用 · 点击更新', click: () => {
+      showMainWindow();
+      try { if (mainWindow) mainWindow.webContents.send('goto-update'); } catch (e) {}
+    } }, { type: 'separator' }] : []),
     { label: '屏幕标注（教鞭）Alt+Z', click: () => { try { toggleAnnotate(); } catch (e) {} } },
     { label: '隐藏到悬浮球', click: () => { if (mainWindow) mainWindow.hide(); showBall(); } },
     {
@@ -2724,10 +2728,28 @@ async function checkForUpdates() {
   }
   return { latest, current: cur, hasUpdate: !!latest && latest !== cur, changed, total };
 }
+let _updateDialogShown = false;   // 弹窗只弹一次，避免每小时打扰
 function notifyUpdate(r) {
   try {
-    if (r && r.hasUpdate && mainWindow && !mainWindow.isDestroyed()) {
+    if (!r || !r.hasUpdate) return;
+    if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('update-available', { latest: r.latest, changed: r.changed, total: r.total });
+    }
+    if (!_updateDialogShown) {
+      _updateDialogShown = true;
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
+      dialog.showMessageBox(mainWindow, {
+        type: 'info',
+        title: '发现新版本',
+        message: 'GeekHub 有新版本可用',
+        detail: `版本 ${r.latest.slice(0, 7)}，${r.changed}/${r.total} 个文件有变化。\n只下载变化的文件（增量更新），已装工具和模型不受影响。\n\n可到「设置 → 软件更新」一键更新。`,
+        buttons: ['稍后提醒', '现在更新'],
+        defaultId: 1, cancelId: 0
+      }).then(res => {
+        if (res.response === 1 && mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('goto-update');
+        }
+      }).catch(() => {});
     }
   } catch (e) {}
 }
@@ -2768,15 +2790,30 @@ ipcMain.handle('updater-restart', () => { app.relaunch(); app.exit(0); });
 // 自动检查开关
 ipcMain.handle('updater-auto-get', () => autoUpdateCheck);
 ipcMain.handle('updater-auto-set', (event, v) => { autoUpdateCheck = !!v; saveSettings(); return { ok: true }; });
-// 定期自动检查：启动 1 分钟后首查，之后每 6 小时；有更新时提示（不自动下载，用户一键完成）
+// 定期自动检查：启动 1 分钟后首查，之后每 1 小时；有更新时弹窗+红角标+托盘标记（不自动下载）
+let _hasUpdate = false;   // 是否有可用更新（供托盘菜单与渲染层读取）
+let _updateInfo = null;
 function startAutoUpdateCheck() {
   const run = async () => {
     if (!autoUpdateCheck) return;
-    try { notifyUpdate(await checkForUpdates()); } catch (e) {}
+    try {
+      const r = await checkForUpdates();
+      if (r && r.hasUpdate) {
+        _hasUpdate = true;
+        _updateInfo = r;
+        refreshTray();
+        notifyUpdate(r);
+      } else if (r && !r.error) {
+        _hasUpdate = false;
+        _updateInfo = null;
+        refreshTray();
+      }
+    } catch (e) {}
   };
   setTimeout(run, 60 * 1000);
-  setInterval(run, 6 * 3600 * 1000);
+  setInterval(run, 1 * 3600 * 1000);
 }
+ipcMain.handle('updater-state', () => ({ hasUpdate: _hasUpdate, info: _updateInfo }));
 
 // ===== 屏幕标注（教鞭模式）：全屏透明画板，Alt+Z 开关，可勾画写字圈点并保存 =====
 let annotateWin = null;

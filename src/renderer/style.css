@@ -242,13 +242,16 @@ body {
   height:56px; background:var(--panel,#252526); border-bottom:1px solid var(--border);
 }
 .topnav-item {
-  display:flex; align-items:center; gap:8px; padding:0 22px;
+  display:flex; align-items:center; gap:8px; padding:0 22px; position:relative;
   border:0; border-bottom:3px solid transparent; background:transparent;
   color:var(--muted); font-size:14px; cursor:pointer; font-family:inherit;
   transition:color .15s, background .15s;
 }
 .topnav-item:hover { color:var(--text); background:var(--accent-soft); }
 .topnav-item.active { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }
+.update-dot { position:absolute; top:4px; right:6px; width:8px; height:8px; border-radius:50%; background:#ff3b30; box-shadow:0 0 0 2px var(--bg); pointer-events:none; }
+@keyframes update-pulse { 0%,100% { opacity:1; } 50% { opacity:.35; } }
+.update-dot:not(.hidden) { animation:update-pulse 1.4s infinite; }
 .tn-icon { font-size:17px; }
 .page-hidden { display:none !important; }
 
