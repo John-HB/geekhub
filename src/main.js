@@ -2868,8 +2868,18 @@ function diffRemoteFiles(files) {
   });
 }
 async function latestCommitSha() {
-  const buf = await httpsGet(`https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/commits/${HUB_BRANCH}`, 30000);
-  return JSON.parse(buf.toString('utf-8')).sha;
+  // 加时间戳破缓存：CDN/代理可能缓存旧 sha，导致"更新完又提示更新"的死循环
+  for (const u of [
+    `https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/commits/${HUB_BRANCH}?t=` + Date.now(),
+    `https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/git/ref/heads/${HUB_BRANCH}?t=` + Date.now()
+  ]) {
+    try {
+      const j = JSON.parse((await httpsGet(u, 30000)).toString('utf-8'));
+      const sha = j.sha || (j.object && j.object.sha);
+      if (sha) return sha;
+    } catch (e) {}
+  }
+  return null;
 }
 // 走 GitHub API contents 读文件：api.github.com 可走系统代理、且无 CDN 缓存
 // （raw 在国内常被墙、jsDelivr 会缓存旧版，版本号/更新日志必须拿最新）
