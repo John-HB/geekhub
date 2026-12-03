@@ -2838,8 +2838,9 @@ ipcMain.handle('toolmarket-uninstall', async (event, args) => {
 });
 // ===== 代码热更新：从公开源码仓库拉最新 src/ 代码，重启后生效 =====
 function srcRoot() {
-  // 打包模式：resources/app/src ；开发模式：src 所在目录（__dirname）
-  return app.isPackaged ? path.dirname(RES) : __dirname;
+  // 打包模式：resources/app/src（仓库里的 src/ 对应这里，去掉远端路径的 src/ 前缀后写入）
+  // 开发模式：__dirname（就是 src/ 本身）
+  return app.isPackaged ? RES.replace(/[\\/]renderer$/, '') : __dirname;
 }
 // 增量对比：本地文件按 git blob sha1 算法（纯字节）求指纹，与远端 tree 的 sha 比对
 // 热更新写入的文件与远端字节完全一致 → 后续 check/apply 自动跳过，实现"只更新变化的文件"

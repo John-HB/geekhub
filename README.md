@@ -76,6 +76,8 @@ env -u ELECTRON_RUN_AS_NODE npx electron .   # Windows 下需清掉该环境变�
     - `Mao` — 魔法少女（紫帽斗篷魔杖，色彩最鲜艳，默认）
     - `Hiyori` — 黄开衫水手服少女（经典）
     - `Haru` — 黑发双马尾校服少女（含 8 种表情）
+    - `Natori` — 制服少女（8 种动作 + 11 种表情，动作表情最丰富之一）
+    - `Ren` — 活泼少年（3 种动作 + 5 种表情，官方完整示例）
     - `Izumi` — 黑长直红裙少女（温柔微笑）
     - `Chitose` — 和服少女
     - `Hibiki` — 制服少女
