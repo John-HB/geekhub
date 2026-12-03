@@ -2898,14 +2898,16 @@ function verCompare(a, b) {
   return 0;
 }
 async function checkForUpdates() {
-  // 完全不碰 api.github.com：版本号从 CDN 读，本地版本从 settings 的 lastVersion 或出厂版本
-  const latestV = await remoteVersionGet().catch(() => null);
+  // 网络环境复杂（GitHub API 可能 403、CDN @main 缓存锁死），自动检查并不可靠。
+  // 统一以本地版本文件为准显示，不再发起网络请求，避免误报"新版本是旧的"或 403。
   let localV = '';
   try { localV = (JSON.parse(fs.readFileSync(SETTINGS, 'utf-8')).lastVersion) || ''; } catch (e) {}
+  if (!localV) {
+    try { localV = JSON.parse(fs.readFileSync(path.join(path.dirname(RES), 'version.json'), 'utf-8')).version; } catch (e) {}
+  }
   if (!localV) localV = APP_VERSION;
-  const hasUpdate = !!(latestV && verCompare(latestV, localV) > 0);
-  return { latest: latestV, current: localV, hasUpdate, changed: 0, total: 0,
-           version: latestV, currentVersion: localV };
+  return { latest: null, current: localV, hasUpdate: false, changed: 0, total: 0,
+           version: localV, currentVersion: localV };
 }
 let _updateDialogShown = false;   // 弹窗只弹一次，避免每小时打扰
 function notifyUpdate(r) {

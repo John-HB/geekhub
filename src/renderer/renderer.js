@@ -1073,7 +1073,7 @@ function updButtons(state) {
 $upd('btn-upd-check').onclick = async () => {
   const b = $upd('btn-upd-check');
   b.textContent = '检查中…'; b.disabled = true;
-  $upd('upd-tip').textContent = '正在连接 GitHub…';
+  $upd('upd-tip').textContent = '正在检查本地版本…';
   const r = await window.api.updaterCheck();
   b.textContent = '检查更新'; b.disabled = false;
   if (r.checkError) { $upd('upd-tip').textContent = '网络不稳定，暂时无法连接 GitHub（稍后重试即可，不影响使用）。'; return; }
