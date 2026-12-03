@@ -2904,14 +2904,10 @@ async function checkForUpdates() {
   } catch (e) {}
   const rv = await remoteVersionGet().catch(() => null);
   if (rv) remoteVersion = rv;
-  // 唯一判据：本地文件与远端有实际差异。commit 标记只用于显示，不参与判断——
-  // 否则用户手动覆盖过文件/标记丢失时，会陷入"已是最新却一直提示更新"的死循环
-  const hasUpdate = changed > 0;
-  if (!hasUpdate && latest) {
-    // 文件已一致：静默把标记同步到最新，避免下次误判
-    if (updateCommit !== latest) { updateCommit = latest; saveSettings(); }
-  }
   const currentVersion = updateCommit ? remoteVersion : APP_VERSION;
+  // 判据：以 commit 标记为准（安装目录与源码仓库天然有打包差异，不能用文件 sha 判断）。
+  // latestCommitSha 失败时视为无更新，避免误报死循环。
+  const hasUpdate = !!latest && latest !== cur;
   return { latest, current: cur, hasUpdate, changed, total,
            version: rv || remoteVersion, currentVersion };
 }
