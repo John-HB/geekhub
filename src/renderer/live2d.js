@@ -120,75 +120,22 @@
     model.scale.set(Math.min(W / model.width, H / model.height) * 0.98);
     model.x = 0; model.y = 0;
 
-    // 真实内容包围盒：extract 出来的画布尺寸 = 模型当前显示尺寸（可能远小于窗口），
-    // 内容像素坐标必须按画布实际尺寸换算，不能直接拿窗口 W/H 当画布尺寸——
-    // 否则大模型的透明边距会让缩放系数被算得过大，模型被放大到超出窗口"显示不全"。
-    const contentBounds = () => {
-      const cv = app.renderer.plugins.extract.canvas(app.stage);
-      const cw = cv.width, ch = cv.height;            // 画布实际尺寸 = 模型显示尺寸
-      if (!cw || !ch) return null;
-      const ctx = cv.getContext('2d');
-      const data = ctx.getImageData(0, 0, cw, ch).data;
-      let minX = cw, maxX = -1, minY = ch, maxY = -1;
-      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
-        if (data[(y * cw + x) * 4 + 3] > 8) {
-          if (x < minX) minX = x; if (x > maxX) maxX = x;
-          if (y < minY) minY = y; if (y > maxY) maxY = y;
-        }
-      }
-      if (maxX <= minX || maxY <= minY) return null;
-      return { x: minX, y: minY, w: maxX - minX, h: maxY - minY, cw, ch };
-    };
+    // 阶段2 精调：用 PIXI 的 getBounds()（同步、稳定、不依赖渲染时机）迭代缩放到窗口内。
+    // 不再用 extract 像素扫描——它在模型刚加载/不同帧时结果不稳定，导致适配时灵时不灵、
+    // 脚被裁。getBounds 是模型的实际显示框，等比缩放后 m.width/m.height 同步变化，可靠。
     const raf = async (n) => { for (let i = 0; i < n; i++) await new Promise(r => requestAnimationFrame(r)); };
-    // 多帧扫描取「并集」：Live2D 有呼吸/肢体动画，单帧边界偏小，
-    // 取几帧里最左/最右/最上/最下的并集，保证动画摆动时脚/手也不会伸出窗口被裁。
-    async function stableBounds() {
-      let union = null, got = 0;
-      for (let k = 0; k < 10; k++) {
-        const r = contentBounds();
-        if (r) {
-          got++;
-          if (!union) union = { ...r };
-          else {
-            union.x = Math.min(union.x, r.x);
-            union.y = Math.min(union.y, r.y);
-            union.w = Math.max(union.x + union.w, r.x + r.w) - union.x;
-            union.h = Math.max(union.y + union.h, r.y + r.h) - union.y;
-            union.cw = r.cw; union.ch = r.ch;
-          }
-          if (got >= 6) break;
-        }
-        await raf(2);
-      }
-      return union;
-    }
-    // 阶段2 精调：让真实内容（不含透明边距）适配窗口，且留出动画余量不裁剪手脚
-    // 关键：模型刚加载时要等 PIXI 真正渲染出内容再扫描，否则 extract 全透明 → null
-    let b = null;
-    for (let wait = 0; wait < 40 && !b; wait++) {
-      b = await stableBounds();
-      if (!b) await raf(3);
-    }
-    if (b) {
-      // 内容占「模型显示尺寸」的比例 → 内容当前实际显示像素 = 模型显示尺寸 × 比例
-      const contW = model.width * (b.w / b.cw);
-      const contH = model.height * (b.h / b.ch);
-      // 只占窗口 80%：给呼吸/摆手/迈腿动画留足余量，避免脚被窗口边缘裁掉
-      const rs = Math.min(W * 0.84 / contW, H * 0.80 / contH);
-      if (rs > 0 && isFinite(rs)) {
-        model.scale.set(model.scale.x * rs);
-        await raf(4);
-        // 缩放后重新扫描内容位置：extract canvas 尺寸 == model.getBounds() 尺寸（实测 1:1），
-        // 内容中心在 canvas 里的像素坐标直接加到 getBounds 原点，就是屏幕坐标
-        const b2 = await stableBounds();
-        if (b2) {
-          const gb = model.getBounds();
-          const contentCX = gb.x + (b2.x + b2.w / 2) * (gb.width / b2.cw);
-          const contentCY = gb.y + (b2.y + b2.h / 2) * (gb.height / b2.ch);
-          model.x += W / 2 - contentCX;             // 内容中心对准窗口水平中心
-          model.y += H * 0.5 - contentCY;           // 内容中心对准窗口正中（不再偏下）
-        }
-      }
+    await raf(2);
+    // 留 16% 余量给呼吸/摆手/迈腿动画，内容最多占窗口 84%，脚永远在框内
+    const targetW = W * 0.84, targetH = H * 0.84;
+    const fitScale = Math.min(targetW / model.width, targetH / model.height);
+    if (fitScale > 0 && isFinite(fitScale)) {
+      // fitScale 是「在当前显示尺寸基础上再乘的倍数」，必须乘现有 scale，不能直接赋值
+      model.scale.set(model.scale.x * fitScale);
+      await raf(2);
+      // 等比缩放到窗口内后居中（用缩放后的实际显示框）
+      const gb = model.getBounds();
+      model.x += W / 2 - (gb.x + gb.width / 2);
+      model.y += H / 2 - (gb.y + gb.height / 2);
     }
 
     document.getElementById('loading').remove();
