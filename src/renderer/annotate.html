@@ -8,6 +8,7 @@
 <body>
 <canvas id="board"></canvas>
 <canvas id="crop-overlay"></canvas>
+<canvas id="sel-overlay"></canvas>
 <textarea id="text-input" rows="1" placeholder="输入文字，回车确认 / Esc 取消"></textarea>
 
 <!-- 主工具栏：微信截图风格，永远只有一行 -->
@@ -38,6 +39,7 @@
   <button class="pt" data-tool="text" title="文字 (T)"><span>🅣</span>文字</button>
   <button class="pt" data-tool="eraser" title="橡皮 (E)"><span>🧽</span>橡皮</button>
   <button class="pt" data-tool="crop" title="裁剪：框选区域复制到剪贴板 (C)"><span>✂️</span>裁剪</button>
+  <button class="pt" data-tool="select" title="选择/移动：拖动已画的内容 (V)"><span>↖</span>选择</button>
 </div>
 
 <!-- 二级浮层：颜色 + 粗细 -->

@@ -1,15 +1,17 @@
-// 屏幕标注（教鞭）画板：单行工具栏 + 二级浮层（微信截图风格）
+// 屏幕标注（教鞭）画板：元素模型（可选中/移动）+ 单行工具栏 + 二级浮层（微信截图风格）
 // 透明窗口禁用 transform（鼠标命中会错位），定位全用 left/top
 const cv = document.getElementById('board');
 const ctx = cv.getContext('2d');
 const cropCv = document.getElementById('crop-overlay');   // 裁剪选区专用层，与主画板分离
 const cctx = cropCv.getContext('2d');
+const selCv = document.getElementById('sel-overlay');     // 选中高亮层
+const sctx = selCv.getContext('2d');
 const dpr = window.devicePixelRatio || 1;
 const bar = document.getElementById('toolbar');
 const popTool = document.getElementById('pop-tool');
 const popColor = document.getElementById('pop-color');
 
-const TOOL_ICON = { pen:'✏️', highlighter:'🖍️', line:'╱', arrow:'➤', rect:'▭', ellipse:'◯', text:'🅣', eraser:'🧽', crop:'✂️' };
+const TOOL_ICON = { pen:'✏️', highlighter:'🖍️', line:'╱', arrow:'➤', rect:'▭', ellipse:'◯', text:'🅣', eraser:'🧽', crop:'✂️', select:'↖' };
 let color = '#ff3b30', width = 6, tool = 'pen';
 let drawing = false, sx = 0, sy = 0;
 let undoStack = [];
@@ -17,9 +19,17 @@ let passMode = false, exiting = false;
 // 裁剪选区状态
 let cropping = false, cropRect = null, cropFixed = false;   // cropRect: {x,y,w,h} CSS 像素
 const cropBar = document.getElementById('crop-bar');
+// 元素模型：每个标注是一个对象，支持选中/移动
+// 笔迹 {kind:'stroke',type:'pen'|'highlighter',pts:[[x,y]...],color,width}
+// 形状 {kind:'shape',type:'line'|'arrow'|'rect'|'ellipse',x1,y1,x2,y2,color,width}
+// 文字 {kind:'text',x,y,text,color}
+let elements = [];
+let selected = -1;          // 当前选中元素索引
+let moving = false, moveStartX = 0, moveStartY = 0, moveOrig = null, moveMoved = false;
+let erasing = false;        // 橡皮正在擦
 
 function resize() {
-  for (const c of [cv, cropCv]) {
+  for (const c of [cv, cropCv, selCv]) {
     c.width = Math.round(innerWidth * dpr);
     c.height = Math.round(innerHeight * dpr);
     c.style.width = innerWidth + 'px';
@@ -27,6 +37,7 @@ function resize() {
   }
   ctx.scale(dpr, dpr);
   cctx.scale(dpr, dpr);
+  sctx.scale(dpr, dpr);
 }
 resize();
 function toast(msg, ms = 2200) {
@@ -89,12 +100,16 @@ document.addEventListener('mousedown', e => {
 
 // ---- 工具 / 颜色 / 粗细选择 ----
 function setTool(t) {
-  if (tool !== t && (t !== 'crop' || cropping)) clearCrop();
+  if (tool !== t) {
+    clearCrop();                 // 切走时清裁剪选区
+    if (selected >= 0) { selected = -1; drawSelection(); }   // 切走时清选中
+  }
   tool = t;
   document.querySelectorAll('.pt').forEach(b => b.classList.toggle('active', b.dataset.tool === t));
   document.getElementById('btn-tool').firstChild.textContent = TOOL_ICON[t] + ' ';
+  cv.style.cursor = (t === 'select') ? 'default' : 'crosshair';
 }
-// 清掉裁剪选区：只清覆盖层，绝不动主画板/撤销栈（否则会把清空前的内容恢复出来）
+// 清掉裁剪选区：只清覆盖层，绝不动主画板
 function clearCrop() {
   cropping = false; cropFixed = false; cropRect = null;
   cropBar.classList.add('hidden');
@@ -115,214 +130,268 @@ document.querySelectorAll('.pc').forEach(b => b.onclick = e => { e.stopPropagati
 document.querySelectorAll('.pw').forEach(b => b.onclick = e => { e.stopPropagation(); setWidth(+b.dataset.w); closePops(); });
 document.getElementById('btn-text').onclick = () => setTool('text');
 
-// ---- 撤销栈：同步离屏 canvas 快照（Image.onload 异步会把刚画的擦掉，必须同步）----
-function makeSnapshot() {
-  const c = document.createElement('canvas');
-  c.width = cv.width; c.height = cv.height;
-  c.getContext('2d').drawImage(cv, 0, 0);
-  return c;
-}
+// ================= 元素模型：撤销 / 重绘 / 命中 =================
 function snapshot() {
-  undoStack.push(makeSnapshot());
-  if (undoStack.length > 40) undoStack.shift();
-}
-function restoreFrom(canvas) {
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, cv.width, cv.height);
-  ctx.drawImage(canvas, 0, 0);
-  ctx.restore();
+  undoStack.push(elements.map(e => JSON.parse(JSON.stringify(e))));
+  if (undoStack.length > 50) undoStack.shift();
 }
 function undo() {
   if (!undoStack.length) return;
-  restoreFrom(undoStack.pop());
+  elements = undoStack.pop();
+  if (selected >= elements.length) selected = -1;
+  redraw(); drawSelection();
 }
 function clearAll() {
   snapshot();
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, cv.width, cv.height); ctx.restore();
+  elements = []; selected = -1;
+  redraw(); drawSelection();
 }
-
 document.getElementById('btn-undo').onclick = undo;
 document.getElementById('btn-clear').onclick = clearAll;
-async function saveShot() {
-  const r = await window.api.save();
-  if (r.error) return toast('保存失败: ' + r.error);
-  toast('已保存到桌面 GeekHub标注 文件夹（已为你打开）', 3500);
-  try { await window.api.reveal(r.file); } catch (e) {}
-}
-document.getElementById('btn-save').onclick = saveShot;
-document.getElementById('btn-pass').onclick = async () => {
-  passMode = !passMode;
-  await window.api.passthrough(passMode);
-  if (!passMode) hovering = false;   // 恢复交互时重置悬停状态
-  document.getElementById('btn-pass').textContent = passMode ? '🖱️' : '🖐️';
-  document.getElementById('btn-pass').classList.toggle('active', passMode);
-  toast(passMode ? '已穿透：鼠标还给桌面；把鼠标移回工具栏即可点击恢复' : '已恢复画板交互');
-};
-// 穿透模式下：forward 会继续转发 mousemove；鼠标移回工具栏时临时恢复鼠标事件，
-// 这样「恢复」「退出」按钮仍可点击，不会把自己锁死。
-let hovering = false;
-document.addEventListener('mousemove', e => {
-  if (!passMode) return;
-  const over = !!(e.target.closest('#toolbar') || e.target.closest('.pop'));
-  if (over === hovering) return;
-  hovering = over;
-  try { window.api.hover(!over); } catch (err) {}
-});
-async function exitAnnotate() {
-  if (exiting) return;
-  exiting = true;
-  try { await window.api.close(); } catch (e) { exiting = false; toast('退出失败，请按 Esc 重试'); }
-}
-const bx = document.getElementById('btn-exit');
-bx.addEventListener('mousedown', e => e.stopPropagation());
-bx.onclick = exitAnnotate;
 
-// ---- 绘图 ----
-function pos(e) { return [e.clientX, e.clientY]; }
-let strokePts = [];   // 当前笔画的点集（用于整条重绘，避免荧光多层逐段叠加出接缝）
-function strokeStyleFor() {
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  ctx.strokeStyle = color;
-  ctx.lineWidth = width;
-  ctx.globalAlpha = 1;
+// 重绘整个主画板（按元素列表顺序）
+function redraw() {
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.restore();
+  for (const el of elements) drawElement(el);
 }
-// 真正的荧光笔：宽淡光晕 + 中层 + 细亮核心，lighter 混合让颜色发光
-function drawHighlighter(pts) {
-  if (pts.length < 2) return;
+// 画单个元素
+function drawElement(el) {
   ctx.save();
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  ctx.globalCompositeOperation = 'lighter';
-  const layers = [
-    { w: width * 6.5, a: 0.10 },   // 外围柔光晕
-    { w: width * 4.2, a: 0.16 },   // 中层
-    { w: width * 2.4, a: 0.26 }    // 亮芯
-  ];
-  for (const L of layers) {
+  ctx.strokeStyle = el.color; ctx.fillStyle = el.color;
+  ctx.lineWidth = el.width || 6; ctx.globalAlpha = 1;
+  if (el.kind === 'stroke') {
+    if (el.type === 'highlighter') {
+      if (el.pts.length < 2) { ctx.restore(); return; }
+      ctx.globalCompositeOperation = 'lighter';
+      for (const L of [{ w: el.width * 6.5, a: 0.10 }, { w: el.width * 4.2, a: 0.16 }, { w: el.width * 2.4, a: 0.26 }]) {
+        ctx.beginPath(); ctx.moveTo(el.pts[0][0], el.pts[0][1]);
+        for (let i = 1; i < el.pts.length; i++) ctx.lineTo(el.pts[i][0], el.pts[i][1]);
+        ctx.lineWidth = L.w; ctx.globalAlpha = L.a; ctx.strokeStyle = el.color; ctx.stroke();
+      }
+    } else {
+      if (el.pts.length < 2) { ctx.restore(); return; }
+      ctx.beginPath(); ctx.moveTo(el.pts[0][0], el.pts[0][1]);
+      for (let i = 1; i < el.pts.length; i++) ctx.lineTo(el.pts[i][0], el.pts[i][1]);
+      ctx.stroke();
+    }
+  } else if (el.kind === 'shape') {
+    const { x1, y1, x2, y2 } = el;
     ctx.beginPath();
-    ctx.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-    ctx.lineWidth = L.w;
-    ctx.globalAlpha = L.a;
-    ctx.strokeStyle = color;
-    ctx.stroke();
+    if (el.type === 'line') { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }
+    else if (el.type === 'arrow') {
+      ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      const ang = Math.atan2(y2 - y1, x2 - x1), h = Math.max(12, el.width * 2.5);
+      ctx.beginPath();
+      ctx.moveTo(x2, y2); ctx.lineTo(x2 - h * Math.cos(ang - Math.PI / 7), y2 - h * Math.sin(ang - Math.PI / 7));
+      ctx.moveTo(x2, y2); ctx.lineTo(x2 - h * Math.cos(ang + Math.PI / 7), y2 - h * Math.sin(ang + Math.PI / 7));
+      ctx.stroke();
+    } else if (el.type === 'rect') {
+      ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+    } else if (el.type === 'ellipse') {
+      ctx.ellipse((x1 + x2) / 2, (y1 + y2) / 2, Math.abs(x2 - x1) / 2, Math.abs(y2 - y1) / 2, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else if (el.kind === 'text') {
+    ctx.font = 'bold 22px "Microsoft YaHei", sans-serif'; ctx.textBaseline = 'top';
+    el.text.split('\n').forEach((line, i) => ctx.fillText(line, el.x, el.y + i * 28));
   }
   ctx.restore();
 }
-function drawPen(pts) {
-  if (pts.length < 2) return;
-  ctx.save(); strokeStyleFor();
-  ctx.beginPath();
-  ctx.moveTo(pts[0][0], pts[0][1]);
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-  ctx.stroke(); ctx.restore();
+
+// 命中检测：点 (x,y) 落在哪个元素上（从后往前，后画的优先）
+function hitTest(x, y) {
+  const tol = 10;
+  for (let i = elements.length - 1; i >= 0; i--) {
+    const el = elements[i];
+    if (el.kind === 'stroke' || (el.kind === 'shape' && (el.type === 'line' || el.type === 'arrow'))) {
+      const pts = el.kind === 'stroke' ? el.pts : [[el.x1, el.y1], [el.x2, el.y2]];
+      for (let j = 0; j < pts.length - 1; j++) {
+        if (distToSeg(x, y, pts[j], pts[j + 1]) <= tol + el.width / 2) return i;
+      }
+      if (pts.length === 1 && Math.hypot(x - pts[0][0], y - pts[0][1]) <= tol + el.width / 2) return i;
+    } else if (el.kind === 'shape' && (el.type === 'rect' || el.type === 'ellipse')) {
+      const x0 = Math.min(el.x1, el.x2), y0 = Math.min(el.y1, el.y2);
+      const x1 = Math.max(el.x1, el.x2), y1 = Math.max(el.y1, el.y2);
+      // 边框附近才算命中（内部不命中，避免遮挡其他元素）
+      const onEdge = (x >= x0 - tol && x <= x1 + tol && (Math.abs(y - y0) <= tol || Math.abs(y - y1) <= tol)) ||
+                     (y >= y0 - tol && y <= y1 + tol && (Math.abs(x - x0) <= tol || Math.abs(x - x1) <= tol));
+      if (onEdge) return i;
+    } else if (el.kind === 'text') {
+      const lines = el.text.split('\n');
+      const w = Math.max(...lines.map(l => l.length * 14));
+      const h = lines.length * 28;
+      if (x >= el.x - tol && x <= el.x + w + tol && y >= el.y - tol && y <= el.y + h + tol) return i;
+    }
+  }
+  return -1;
 }
-function restorePreview() {
-  const snap = undoStack[undoStack.length - 1];
-  if (snap) restoreFrom(snap);
-  else { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.restore(); }
+function distToSeg(px, py, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const len2 = dx * dx + dy * dy;
+  if (len2 === 0) return Math.hypot(px - a[0], py - a[1]);
+  let t = ((px - a[0]) * dx + (py - a[1]) * dy) / len2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (a[0] + t * dx), py - (a[1] + t * dy));
+}
+// 元素包围盒（用于画选中框）
+function boundsOf(el) {
+  if (el.kind === 'stroke') {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of el.pts) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+    const pad = el.width / 2;
+    return { x: x0 - pad, y: y0 - pad, w: x1 - x0 + el.width, h: y1 - y0 + el.width };
+  }
+  if (el.kind === 'shape') {
+    return { x: Math.min(el.x1, el.x2), y: Math.min(el.y1, el.y2), w: Math.abs(el.x2 - el.x1), h: Math.abs(el.y2 - el.y1) };
+  }
+  if (el.kind === 'text') {
+    const lines = el.text.split('\n');
+    return { x: el.x, y: el.y, w: Math.max(...lines.map(l => l.length * 14)), h: lines.length * 28 };
+  }
+  return null;
+}
+// 在选中层画蓝色虚线框 + 四角手柄
+function drawSelection() {
+  sctx.save(); sctx.setTransform(1, 0, 0, 1, 0, 0);
+  sctx.clearRect(0, 0, selCv.width, selCv.height);
+  sctx.restore();
+  if (selected < 0 || !elements[selected]) return;
+  const b = boundsOf(elements[selected]);
+  if (!b) return;
+  sctx.save();
+  sctx.strokeStyle = '#0a84ff'; sctx.lineWidth = 1.5; sctx.setLineDash([5, 4]);
+  sctx.strokeRect(b.x - 6, b.y - 6, b.w + 12, b.h + 12);
+  sctx.setLineDash([]); sctx.fillStyle = '#0a84ff';
+  for (const [hx, hy] of [[b.x - 6, b.y - 6], [b.x + b.w + 6, b.y - 6], [b.x - 6, b.y + b.h + 6], [b.x + b.w + 6, b.y + b.h + 6]]) {
+    sctx.fillRect(hx - 3, hy - 3, 6, 6);
+  }
+  sctx.restore();
+}
+// 把元素整体平移 (dx,dy)
+function translateEl(el, dx, dy) {
+  if (el.kind === 'stroke') el.pts = el.pts.map(p => [p[0] + dx, p[1] + dy]);
+  else if (el.kind === 'shape') { el.x1 += dx; el.x2 += dx; el.y1 += dy; el.y2 += dy; }
+  else if (el.kind === 'text') { el.x += dx; el.y += dy; }
+}
+
+// ---- 绘图 / 选择 / 移动 ----
+function pos(e) { return [e.clientX, e.clientY]; }
+function strokeStyleFor() {
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.globalAlpha = 1;
 }
 cv.addEventListener('mousedown', e => {
   if (e.button !== 0) return;
   closePops();
   const [x, y] = pos(e);
   if (tool === 'text') {
-    e.preventDefault();   // 阻止画板抢焦点，保证输入框能保持 focus
-    if (tiActive) commitText();   // 输入中再点画板 → 先落字，再决定是否新开
-    else openTextInput(x, y);
+    e.preventDefault();
+    if (tiActive) commitText(); else openTextInput(x, y);
     return;
   }
   if (tool === 'crop') {
-    // 已有固定选区：点选区外重新框选
-    clearCrop();
-    cropping = true; sx = x; sy = y;
+    clearCrop(); cropping = true; sx = x; sy = y;
     return;
   }
-  drawing = true; sx = x; sy = y; strokePts = [[x, y]];
-  // 所有「拖拽预览」类工具都在按下时快照（形状工具若等 mouseup 才快照，
-  // 拖拽期间 restorePreview 会恢复上一次快照 → 清空/撤销后的旧图会回来）
+  if (tool === 'select') {
+    const hit = hitTest(x, y);
+    if (hit >= 0) {
+      selected = hit;
+      moving = true; moveMoved = false; moveStartX = x; moveStartY = y;
+      moveOrig = JSON.parse(JSON.stringify(elements[hit]));
+    } else {
+      selected = -1;
+    }
+    drawSelection();
+    return;
+  }
+  if (tool === 'eraser') {
+    snapshot(); erasing = true;
+    // 橡皮：删除命中的元素（简化：点哪删哪，拖动连续删）
+    const hit = hitTest(x, y);
+    if (hit >= 0) { elements.splice(hit, 1); if (selected >= hit) selected = -1; redraw(); drawSelection(); }
+    return;
+  }
+  // 绘制类：先快照，再新建元素加入列表
   snapshot();
+  drawing = true; sx = x; sy = y;
+  if (tool === 'pen' || tool === 'highlighter') {
+    elements.push({ kind: 'stroke', type: tool, pts: [[x, y]], color, width });
+  } else {
+    elements.push({ kind: 'shape', type: tool, x1: x, y1: y, x2: x, y2: y, color, width });
+  }
+  redraw();
 });
 cv.addEventListener('mousemove', e => {
+  const [x, y] = pos(e);
   if (cropping) {
-    const [x, y] = pos(e);
     cropRect = { x: Math.min(sx, x), y: Math.min(sy, y), w: Math.abs(x - sx), h: Math.abs(y - sy) };
     drawCropRect(cropRect);
     return;
   }
-  if (!drawing) return;
-  const [x, y] = pos(e);
-  if (tool === 'pen' || tool === 'highlighter') {
-    strokePts.push([x, y]);
-    // 整条笔画重绘：先恢复快照，再画完整笔迹（荧光多层不会在接缝处叠深）
-    restorePreview();
-    if (tool === 'highlighter') drawHighlighter(strokePts); else drawPen(strokePts);
-  } else if (tool === 'eraser') {
-    ctx.save(); ctx.globalCompositeOperation = 'destination-out';
-    ctx.beginPath(); ctx.arc(x, y, width * 2.5, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-  } else {
-    restorePreview(); drawShape(sx, sy, x, y);
+  if (moving && selected >= 0) {
+    const dx = x - moveStartX, dy = y - moveStartY;
+    if (!moveMoved && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) { snapshot(); moveMoved = true; }  // 首次真正移动时快照一次
+    elements[selected] = JSON.parse(JSON.stringify(moveOrig));
+    translateEl(elements[selected], dx, dy);
+    redraw(); drawSelection();
+    return;
   }
-});
-window.addEventListener('mouseup', e => {
-  if (cropping) {
-    cropping = false;
-    if (!cropRect || cropRect.w < 8 || cropRect.h < 8) { clearCrop(); return; }
-    cropFixed = true;
-    drawCropRect(cropRect);
-    placeCropBar(cropRect);
+  if (erasing) {
+    const hit = hitTest(x, y);
+    if (hit >= 0) { elements.splice(hit, 1); if (selected >= hit) selected = -1; redraw(); drawSelection(); }
     return;
   }
   if (!drawing) return;
-  drawing = false;
-  // 快照已在 mousedown 保存，这里直接定稿（不再重复 snapshot）
+  const el = elements[elements.length - 1];
+  if (!el) return;
+  if (el.kind === 'stroke') el.pts.push([x, y]);
+  else { el.x2 = x; el.y2 = y; }
+  redraw();
 });
-function drawShape(x1, y1, x2, y2) {
-  ctx.save(); strokeStyleFor(); ctx.beginPath();
-  if (tool === 'line') { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }
-  else if (tool === 'arrow') {
-    ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-    const ang = Math.atan2(y2 - y1, x2 - x1), h = Math.max(12, width * 2.5);
-    ctx.beginPath();
-    ctx.moveTo(x2, y2); ctx.lineTo(x2 - h * Math.cos(ang - Math.PI / 7), y2 - h * Math.sin(ang - Math.PI / 7));
-    ctx.moveTo(x2, y2); ctx.lineTo(x2 - h * Math.cos(ang + Math.PI / 7), y2 - h * Math.sin(ang + Math.PI / 7));
-    ctx.stroke();
-  } else if (tool === 'rect') {
-    ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
-  } else if (tool === 'ellipse') {
-    ctx.ellipse((x1 + x2) / 2, (y1 + y2) / 2, Math.abs(x2 - x1) / 2, Math.abs(y2 - y1) / 2, 0, 0, Math.PI * 2);
-    ctx.stroke();
+window.addEventListener('mouseup', () => {
+  if (cropping) {
+    cropping = false;
+    if (!cropRect || cropRect.w < 8 || cropRect.h < 8) { clearCrop(); return; }
+    cropFixed = true; drawCropRect(cropRect); placeCropBar(cropRect);
+    return;
   }
-  ctx.restore();
-}
+  moving = false; erasing = false;
+  if (drawing && elements.length) {
+    const el = elements[elements.length - 1];
+    // 零长度形状丢弃，避免 invisible 元素干扰选中
+    if (el.kind === 'shape' && Math.abs(el.x2 - el.x1) < 3 && Math.abs(el.y2 - el.y1) < 3) {
+      elements.pop(); undoStack.pop(); redraw();
+    }
+  }
+  drawing = false;
+});
 
-// ---- 裁剪选区：框选矩形 + 显示操作浮层 ----
+// ---- 裁剪选区 ----
 function drawCropRect(r) {
   if (!r) return;
-  // 只重绘覆盖层：先清空，绝不碰主画板 ctx（否则清空/撤销后的内容会复活）
   cctx.save(); cctx.setTransform(1, 0, 0, 1, 0, 0);
   cctx.clearRect(0, 0, cropCv.width, cropCv.height);
   cctx.restore();
   const x = Math.round(r.x), y = Math.round(r.y), w = Math.round(r.w), h = Math.round(r.h);
   cctx.save();
-  // 选区外压暗
   cctx.fillStyle = 'rgba(0,0,0,.42)';
   cctx.fillRect(0, 0, innerWidth, y);
   cctx.fillRect(0, y + h, innerWidth, innerHeight - y - h);
   cctx.fillRect(0, y, x, h);
   cctx.fillRect(x + w, y, innerWidth - x - w, h);
-  // 选区边框（白色虚线 + 蓝色实线）
   cctx.strokeStyle = '#0a84ff'; cctx.lineWidth = 1.5;
   cctx.strokeRect(x + 0.5, y + 0.5, w, h);
   cctx.strokeStyle = 'rgba(255,255,255,.85)'; cctx.lineWidth = 1; cctx.setLineDash([5, 4]);
   cctx.strokeRect(x + 0.5, y + 0.5, w, h);
-  cctx.setLineDash([]);
-  cctx.restore();
+  cctx.setLineDash([]); cctx.restore();
 }
 function placeCropBar(r) {
   document.getElementById('crop-size').textContent = Math.round(r.w) + ' × ' + Math.round(r.h);
   cropBar.classList.remove('hidden');
-  // 放在选区上方；上方空间不够则放下方；左右夹在屏幕内
   let left = Math.round(r.x + r.w - cropBar.offsetWidth);
   let top = Math.round(r.y - cropBar.offsetHeight - 6);
   if (top < 4) top = Math.round(r.y + r.h + 6);
@@ -333,17 +402,14 @@ function placeCropBar(r) {
 }
 
 // ---- 截屏合成 + 裁剪 + 复制/保存 ----
-// 用 desktopCapturer 截当前屏幕（含标注窗口的透明叠加），裁剪出选区
 async function captureCropped(rect) {
   const shot = await window.api.capture();
   if (shot.error || !shot.dataUrl) throw new Error(shot.error || '屏幕捕获失败');
   const img = new Image();
   await new Promise((resolve, reject) => {
-    img.onload = resolve;
-    img.onerror = () => reject(new Error('截图解码失败'));
+    img.onload = resolve; img.onerror = () => reject(new Error('截图解码失败'));
     img.src = shot.dataUrl;
   });
-  // 截图是物理像素，选区是 CSS 像素 → 按比例换算
   const scaleX = img.width / innerWidth, scaleY = img.height / innerHeight;
   const sx = Math.round(rect.x * scaleX), sy = Math.round(rect.y * scaleY);
   const sw = Math.max(1, Math.round(rect.w * scaleX)), sh = Math.max(1, Math.round(rect.h * scaleY));
@@ -352,21 +418,20 @@ async function captureCropped(rect) {
   out.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
   return out.toDataURL('image/png');
 }
-// 裁剪时先把工具栏/浮层/选区框隐藏，避免被截进图片；截完恢复
 async function withCleanCanvas(fn) {
   const wasFixed = cropFixed;
   bar.style.visibility = 'hidden';
   cropBar.classList.add('hidden');
-  cropCv.style.visibility = 'hidden';   // 隐藏选区覆盖层（主画板标注保留）
+  cropCv.style.visibility = 'hidden';
+  selCv.style.visibility = 'hidden';   // 隐藏选中框
   const tipEl = document.getElementById('tip');
   const tipVis = tipEl.style.visibility; tipEl.style.visibility = 'hidden';
   await new Promise(r => setTimeout(r, 120));
   try { return await fn(); }
   finally {
-    cropCv.style.visibility = '';
+    cropCv.style.visibility = ''; selCv.style.visibility = '';
     if (wasFixed && cropRect) { drawCropRect(cropRect); cropBar.classList.remove('hidden'); }
-    bar.style.visibility = '';
-    tipEl.style.visibility = tipVis;
+    bar.style.visibility = ''; tipEl.style.visibility = tipVis;
   }
 }
 async function copyCrop() {
@@ -395,11 +460,11 @@ async function saveCrop() {
     try { await window.api.reveal(saved.file); } catch (e) {}
   } catch (e) { toast('保存失败: ' + e.message); }
 }
-// 一键复制整个屏幕（含标注）
 async function copyFull() {
   try {
     bar.style.visibility = 'hidden';
     cropCv.style.visibility = 'hidden';
+    selCv.style.visibility = 'hidden';
     cropBar.classList.add('hidden');
     const tipEl = document.getElementById('tip');
     const tipVis = tipEl.style.visibility; tipEl.style.visibility = 'hidden';
@@ -407,7 +472,7 @@ async function copyFull() {
     let r;
     try { r = await window.api.copyImage((await window.api.capture()).dataUrl); }
     finally {
-      cropCv.style.visibility = '';
+      cropCv.style.visibility = ''; selCv.style.visibility = '';
       if (cropFixed && cropRect) cropBar.classList.remove('hidden');
       bar.style.visibility = ''; tipEl.style.visibility = tipVis;
     }
@@ -419,6 +484,39 @@ document.getElementById('crop-copy').onclick = e => { e.stopPropagation(); copyC
 document.getElementById('crop-save').onclick = e => { e.stopPropagation(); saveCrop(); };
 document.getElementById('crop-cancel').onclick = e => { e.stopPropagation(); clearCrop(); };
 document.getElementById('btn-copy').onclick = () => copyFull();
+async function saveShot() {
+  const r = await window.api.save();
+  if (r.error) return toast('保存失败: ' + r.error);
+  toast('已保存到桌面 GeekHub标注 文件夹（已为你打开）', 3500);
+  try { await window.api.reveal(r.file); } catch (e) {}
+}
+document.getElementById('btn-save').onclick = saveShot;
+
+// ---- 穿透 / 退出 ----
+document.getElementById('btn-pass').onclick = async () => {
+  passMode = !passMode;
+  await window.api.passthrough(passMode);
+  if (!passMode) hovering = false;
+  document.getElementById('btn-pass').textContent = passMode ? '🖱️' : '🖐️';
+  document.getElementById('btn-pass').classList.toggle('active', passMode);
+  toast(passMode ? '已穿透：鼠标还给桌面；把鼠标移回工具栏即可点击恢复' : '已恢复画板交互');
+};
+let hovering = false;
+document.addEventListener('mousemove', e => {
+  if (!passMode) return;
+  const over = !!(e.target.closest('#toolbar') || e.target.closest('.pop'));
+  if (over === hovering) return;
+  hovering = over;
+  try { window.api.hover(!over); } catch (err) {}
+});
+async function exitAnnotate() {
+  if (exiting) return;
+  exiting = true;
+  try { await window.api.close(); } catch (e) { exiting = false; toast('退出失败，请按 Esc 重试'); }
+}
+const bx = document.getElementById('btn-exit');
+bx.addEventListener('mousedown', e => e.stopPropagation());
+bx.onclick = exitAnnotate;
 
 // ---- 文字 ----
 const ti = document.getElementById('text-input');
@@ -432,7 +530,6 @@ function openTextInput(x, y) {
   ti.classList.add('editing');
   tiActive = true;
   clearTimeout(ti._blurTimer);
-  // 透明窗口下 focus 需要多次延迟尝试；每次都检查仍 active 才 focus
   const focusIt = () => {
     if (!tiActive) return;
     try { ti.focus({ preventScroll: true }); } catch (e) { try { ti.focus(); } catch (e2) {} }
@@ -444,28 +541,23 @@ function openTextInput(x, y) {
 }
 function closeTextInput() {
   ti.classList.remove('editing');
-  tiActive = false;
-  ti.value = '';
-  tiPos = null;
+  tiActive = false; ti.value = ''; tiPos = null;
 }
 ti.addEventListener('compositionstart', () => { composing = true; });
 ti.addEventListener('compositionend', () => { composing = false; });
 ti.addEventListener('keydown', e => {
   e.stopPropagation();
-  // 中文输入法组合中的 Enter 不算提交
   if (composing || e.isComposing || e.keyCode === 229) return;
   if (e.key === 'Enter') { e.preventDefault(); commitText(); }
   else if (e.key === 'Escape') { e.preventDefault(); closeTextInput(); }
 });
-// 失焦不立即提交：透明窗口下焦点易被抢。空内容时保持住，让用户输入；
-// 有内容时延迟提交，但如果焦点回来了就取消提交。
 ti.addEventListener('blur', () => {
   if (!tiActive) return;
   clearTimeout(ti._blurTimer);
   ti._blurTimer = setTimeout(() => {
     if (!tiActive) return;
-    if (document.activeElement === ti) return;   // 焦点回来了，不提交
-    if (!ti.value.trim()) return;                 // 空内容：保持输入框，不关闭
+    if (document.activeElement === ti) return;
+    if (!ti.value.trim()) return;
     commitText();
   }, 600);
 });
@@ -474,19 +566,17 @@ function commitText() {
   if (!tiActive) return;
   const v = ti.value.trim();
   const p = tiPos;
-  if (!v) { closeTextInput(); return; }   // 空内容：关闭（如点画板别处/Esc）
+  if (!v) { closeTextInput(); return; }
   closeTextInput();
   if (!p) return;
   snapshot();
-  ctx.save(); ctx.fillStyle = color;
-  ctx.font = 'bold 22px "Microsoft YaHei", sans-serif'; ctx.textBaseline = 'top';
-  v.split('\n').forEach((line, i) => ctx.fillText(line, p[0], p[1] + i * 28));
-  ctx.restore();
+  elements.push({ kind: 'text', x: p[0], y: p[1], text: v, color });
+  redraw();
 }
 
 // ---- 快捷键 ----
 window.addEventListener('keydown', e => {
-  if (tiActive) return;   // 文字输入中：所有快捷键让位给输入框
+  if (tiActive) return;
   const k = e.key.toLowerCase();
   if (e.ctrlKey && k === 'z') { e.preventDefault(); undo(); }
   else if (e.ctrlKey && k === 's') { e.preventDefault(); saveShot(); }
@@ -495,21 +585,28 @@ window.addEventListener('keydown', e => {
   else if (e.key === 'Escape') {
     e.preventDefault();
     if (cropFixed) clearCrop();
+    else if (selected >= 0) { selected = -1; drawSelection(); }
     else if (!popTool.classList.contains('hidden') || !popColor.classList.contains('hidden')) closePops();
     else exitAnnotate();
   }
-  else if (e.key === 'Delete') { e.preventDefault(); clearAll(); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') {
+    if (selected >= 0 && elements[selected]) {
+      e.preventDefault();
+      snapshot(); elements.splice(selected, 1); selected = -1; redraw(); drawSelection();
+    } else if (e.key === 'Delete') { e.preventDefault(); clearAll(); }
+  }
   else if (!e.ctrlKey && '12345'.includes(e.key)) {
     setColor(document.querySelectorAll('.pc')[+e.key - 1].dataset.color);
   }
   else if (!e.ctrlKey && e.key === 'P') setTool('pen');
-  else if (!e.ctrlKey && e.key.toLowerCase() === 'h') setTool('highlighter');
-  else if (!e.ctrlKey && e.key.toLowerCase() === 'l') setTool('line');
-  else if (!e.ctrlKey && e.key.toLowerCase() === 'a') setTool('arrow');
-  else if (!e.ctrlKey && e.key.toLowerCase() === 'r') setTool('rect');
-  else if (!e.ctrlKey && e.key.toLowerCase() === 'o') setTool('ellipse');
-  else if (!e.ctrlKey && e.key.toLowerCase() === 't') setTool('text');
+  else if (!e.ctrlKey && k === 'h') setTool('highlighter');
+  else if (!e.ctrlKey && k === 'l') setTool('line');
+  else if (!e.ctrlKey && k === 'a') setTool('arrow');
+  else if (!e.ctrlKey && k === 'r') setTool('rect');
+  else if (!e.ctrlKey && k === 'o') setTool('ellipse');
+  else if (!e.ctrlKey && k === 't') setTool('text');
   else if (!e.ctrlKey && k === 'e') setTool('eraser');
   else if (!e.ctrlKey && k === 'c') setTool('crop');
+  else if (!e.ctrlKey && k === 'v') setTool('select');
 });
 setTimeout(() => document.getElementById('tip').classList.add('fade'), 6000);
