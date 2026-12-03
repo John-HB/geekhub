@@ -140,9 +140,22 @@
       return { x: minX, y: minY, w: maxX - minX, h: maxY - minY, cw, ch };
     };
     const raf = async (n) => { for (let i = 0; i < n; i++) await new Promise(r => requestAnimationFrame(r)); };
+    // 稳定扫描：多试几帧，避免模型动画某帧全透明导致 contentBounds 返回 null
+    async function stableBounds() {
+      for (let k = 0; k < 8; k++) {
+        const r = contentBounds();
+        if (r) return r;
+        await raf(2);
+      }
+      return null;
+    }
     // 阶段2 精调：让真实内容（不含透明边距）填满窗口的 94%×92%，且完整不裁剪
-    await raf(4);
-    let b = contentBounds();
+    // 关键：模型刚加载时要等 PIXI 真正渲染出内容再扫描，否则 extract 全透明 → null
+    let b = null;
+    for (let wait = 0; wait < 40 && !b; wait++) {
+      b = await stableBounds();
+      if (!b) await raf(3);
+    }
     if (b) {
       // 内容占「模型显示尺寸」的比例 → 内容当前实际显示像素 = 模型显示尺寸 × 比例
       const contW = model.width * (b.w / b.cw);
@@ -151,6 +164,16 @@
       if (rs > 0 && isFinite(rs)) {
         model.scale.set(model.scale.x * rs);
         await raf(4);
+        // 缩放后重新扫描内容位置：extract canvas 尺寸 == model.getBounds() 尺寸（实测 1:1），
+        // 内容中心在 canvas 里的像素坐标直接加到 getBounds 原点，就是屏幕坐标
+        const b2 = await stableBounds();
+        if (b2) {
+          const gb = model.getBounds();
+          const contentCX = gb.x + (b2.x + b2.w / 2) * (gb.width / b2.cw);
+          const contentCY = gb.y + (b2.y + b2.h / 2) * (gb.height / b2.ch);
+          model.x += W / 2 - contentCX;             // 内容中心对准窗口水平中心
+          model.y += H * 0.52 - contentCY;          // 内容中心落在窗口 52% 高度
+        }
       }
     }
 
