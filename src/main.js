@@ -186,8 +186,11 @@ let _changelogCache = null, _changelogTs = 0;
 function changelogGet() {
   if (_changelogCache && Date.now() - _changelogTs < 600000) return Promise.resolve(_changelogCache);
   // 只走 jsDelivr CDN（国内稳定），带时间戳破缓存；绝不碰 api.github.com
-  return httpsGet(`https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/CHANGELOG.md?t=` + Date.now(), 30000)
-    .then(b => b.toString('utf-8')).catch(() => null)
+  const rawLog = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/CHANGELOG.md`;
+  const tryGet = (u) => httpsGet(u, 30000).then(b => b.toString('utf-8')).catch(() => null);
+  tryGet(`https://cdn.gh-proxy.com/` + rawLog + '?t=' + Date.now())
+    .then(t => (t && t.includes('#')) ? t : tryGet(`https://gh-proxy.com/` + rawLog + '?t=' + Date.now()))
+    .then(t => (t && t.includes('#')) ? t : tryGet(`https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/CHANGELOG.md?t=` + Date.now()))
     .then(text => {
       if (text && text.includes('#')) { _changelogCache = text; _changelogTs = Date.now(); return text; }
       return null;
@@ -1165,10 +1168,13 @@ const HUB_OWNER = 'John-HB', HUB_REPO = 'geekhub', HUB_BRANCH = 'master';
 // （api.github.com 匿名限流 60 次/小时，仅作最后兜底；列表/下载主力走 raw 与 CDN）
 async function hubFetchBlob(owner, repo, branch, filePath, sha) {
   const enc = encodeURI(filePath);
-  // CDN 优先（国内稳定可达）+ 时间戳破缓存；raw 次之；API 最后
+  const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/` + enc;
+  // 国内 raw 镜像优先（raw 无缓存，镜像拿到的永远是最新；jsDelivr @branch 缓存 12h 会锁死旧版）
   for (const u of [
-    `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${branch}/` + enc + '?t=' + Date.now(),
-    `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/` + enc
+    `https://cdn.gh-proxy.com/` + rawUrl + '?t=' + Date.now(),
+    `https://gh-proxy.com/` + rawUrl + '?t=' + Date.now(),
+    rawUrl,
+    `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${branch}/` + enc + '?t=' + Date.now()
   ]) { try { const b = await httpsGet(u, 90000); if (b && b.length) return b; } catch (e) {} }
   if (sha) {
     try {
@@ -1207,15 +1213,21 @@ async function hubCatalog() {
 let _hubTree = null, _hubTreeTs = 0;
 async function hubTree() {
   if (_hubTree && Date.now() - _hubTreeTs < 1800000) return _hubTree;
-  // 优先 CDN 的 filelist.json（国内稳定，不碰 api.github.com）；失败再退回 API
-  try {
-    const j = JSON.parse((await httpsGet(`https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/filelist.json?t=` + Date.now(), 30000)).toString('utf-8'));
-    if (j.files) {
-      _hubTree = Object.keys(j.files).map(path => ({ path, type: 'blob', sha: j.files[path].sha }));
-      _hubTreeTs = Date.now();
-      return _hubTree;
-    }
-  } catch (e) {}
+  const rawList = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/filelist.json`;
+  for (const u of [
+    `https://cdn.gh-proxy.com/` + rawList + '?t=' + Date.now(),
+    `https://gh-proxy.com/` + rawList + '?t=' + Date.now(),
+    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/filelist.json?t=` + Date.now()
+  ]) {
+    try {
+      const j = JSON.parse((await httpsGet(u, 30000)).toString('utf-8'));
+      if (j.files) {
+        _hubTree = Object.keys(j.files).map(path => ({ path, type: 'blob', sha: j.files[path].sha }));
+        _hubTreeTs = Date.now();
+        return _hubTree;
+      }
+    } catch (e) {}
+  }
   const buf = await httpsGet(`https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/git/trees/${HUB_BRANCH}?recursive=1`, 60000);
   const j = JSON.parse(buf.toString('utf-8'));
   if (!j.tree) throw new Error(j.message || '仓库目录读取失败');
@@ -2878,8 +2890,11 @@ function diffRemoteFiles(files) {
 // 版本号检查：只走 jsDelivr CDN（国内稳定可达），不碰 api.github.com（常被墙/限流403）
 // 用带时间戳的 URL 破 CDN 缓存；失败返回 null，绝不抛错
 async function remoteVersionGet() {
+  const rawV = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/version.json`;
   for (const u of [
-    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/version.json?t=` + Date.now(),
+    `https://cdn.gh-proxy.com/` + rawV + '?t=' + Date.now(),
+    `https://gh-proxy.com/` + rawV + '?t=' + Date.now(),
+    rawV + '?t=' + Date.now(),
     `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@master/version.json?x=` + Math.random()
   ]) {
     try {
