@@ -1437,6 +1437,10 @@ async function ensureThumbs() {
   thumbBusy = false;
 }
 // 选择器里滚动到哪个模型，就优先给它生成缩略图
+ipcMain.handle('thumb-path', (event, name) => {
+  const p = path.join(RES, 'assets', 'live2d', '.thumbs', String(name || '') + '.png');
+  return fs.existsSync(p) ? p : null;
+});
 ipcMain.on('thumb-request', (event, name) => {
   name = String(name || '');
   if (!name) return;

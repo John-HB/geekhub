@@ -72,15 +72,28 @@
   }, { root: null, rootMargin: '300px' });
 
   async function load() {
+    try {
     const data = await window.pickerApi.list();
     allModels = data.models;
     catInfo = data.categoryInfo || {};
     await Promise.all(allModels.map(async (m) => {
-      const p = await window.pickerApi.thumbPath(m.name);
-      if (p) thumbPaths[m.name] = p;
+      try {
+        const p = await window.pickerApi.thumbPath(m.name);
+        if (p) thumbPaths[m.name] = p;
+      } catch (e) {}
     }));
     renderFilters();
     renderGrid();
+    if (!allModels.length) {
+      grid.innerHTML = '<div style="padding:40px;color:#9d9d9d;line-height:2">' +
+        '<h3 style="color:#e8e8e8">没有找到已安装的桌宠模型</h3>' +
+        '请到「模型市场 → GeekHub 精选库」下载角色，下载后会自动出现在这里。</div>';
+    }
+    } catch (err) {
+      grid.innerHTML = '<div style="padding:40px;color:#ff8d88;line-height:2"><h3>加载失败</h3>' +
+        String(err && err.message || err) + '</div>';
+      countEl.textContent = '加载失败';
+    }
   }
   function renderFilters() {
     const bar = document.getElementById('filters');
