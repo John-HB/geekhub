@@ -67,8 +67,8 @@ class Installer(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title('GeekHub 安装向导')
-        self.geometry('700x580')
-        self.minsize(640, 520)
+        self.geometry('700x640')
+        self.minsize(640, 600)
         self.configure(bg=BG)
         ico = res_icon()
         if ico:
@@ -199,8 +199,9 @@ class Installer(tk.Tk):
         tk.Checkbutton(opts, text='开机自动启动', variable=self.autostart_var, **cbstyle).pack(side='left')
 
         # 工具 / 模型分类（列表勾选）
-        body = tk.Frame(self.container, bg=BG)
-        body.pack(fill='both', expand=True, pady=(12, 0))
+        body = tk.Frame(self.container, bg=BG, height=210)
+        body.pack(fill='both', pady=(12, 0))   # 不 expand：给底部导航条留空间
+        body.pack_propagate(False)
         lf = tk.LabelFrame(body, text=' 工具库（点击切换勾选） ', font=('Microsoft YaHei UI', 10),
                            fg=TEXT, bg=BG, highlightthickness=1, highlightbackground=BORDER)
         lf.pack(side='left', fill='both', expand=True, padx=(0, 6))
