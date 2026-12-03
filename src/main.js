@@ -25,6 +25,7 @@ const APP_BUILD = 'e4fa010';   // 出厂代码对应的源码 commit（打包基
 const APP_VERSION = '1.0.1';   // 出厂语义版本（显示用）
 let remoteVersion = APP_VERSION;
 let updateCommit = '';         // 已热更新到的 commit（'' = 出厂版本）
+let lastVersion = '';          // 已更新到的语义版本（用于不依赖 API 的版本检查）
 let autoUpdateCheck = true;    // 定期自动检查更新（可在设置页关闭）
 
 let petTheme = '麦小雯';
@@ -121,6 +122,7 @@ function loadSettings() {
     }
     if (s.levelSystem && LEVEL_SYSTEMS.some(x => x.key === s.levelSystem)) levelSystemKey = s.levelSystem;
     if (typeof s.updateCommit === 'string') updateCommit = s.updateCommit;
+    if (typeof s.lastVersion === 'string') lastVersion = s.lastVersion;
     if (typeof s.autoUpdateCheck === 'boolean') autoUpdateCheck = s.autoUpdateCheck;
     phys.follow = !!s.followMouse;
     if (phys.follow) phys.mode = 'follow';
@@ -133,7 +135,7 @@ function saveSettings() {
     switchInterval, petGrowth, petBond, noteText, dailyData,
     coins, inventory, workState, bagSlots, clipboardWatch: clipboardWatchEnabled,
     outfitFamilies: OUTFIT_FAMILIES, customNames: MODEL_NAMES, desktopGroups, desktopItemMap, drawerStyle, drawerRoot, petFps,
-    levelSystem: levelSystemKey, updateCommit, autoUpdateCheck
+    levelSystem: levelSystemKey, updateCommit, autoUpdateCheck, lastVersion
   })); } catch (e) {}
 }
 // 列出可用的 Live2D 角色（assets/live2d 下带 model3.json 的目录）
@@ -183,17 +185,13 @@ let changelogWindow = null;
 let _changelogCache = null, _changelogTs = 0;
 function changelogGet() {
   if (_changelogCache && Date.now() - _changelogTs < 600000) return Promise.resolve(_changelogCache);
-  // GitHub API contents 优先（走系统代理、无 CDN 缓存），raw/jsDelivr 兜底
-  return hubFileFresh('CHANGELOG.md').then(text => {
-    if (!text || !text.includes('#')) {
-      return httpsGet(`https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/CHANGELOG.md?t=` + Date.now(), 30000)
-        .then(b => b.toString('utf-8')).catch(() => null);
-    }
-    return text;
-  }).then(text => {
-    if (text && text.includes('#')) { _changelogCache = text; _changelogTs = Date.now(); return text; }
-    return null;
-  });
+  // 只走 jsDelivr CDN（国内稳定），带时间戳破缓存；绝不碰 api.github.com
+  return httpsGet(`https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/CHANGELOG.md?t=` + Date.now(), 30000)
+    .then(b => b.toString('utf-8')).catch(() => null)
+    .then(text => {
+      if (text && text.includes('#')) { _changelogCache = text; _changelogTs = Date.now(); return text; }
+      return null;
+    });
 }
 ipcMain.handle('changelog-get', () => changelogGet());
 function openChangelog() {
@@ -1167,10 +1165,11 @@ const HUB_OWNER = 'John-HB', HUB_REPO = 'geekhub', HUB_BRANCH = 'main';
 // （api.github.com 匿名限流 60 次/小时，仅作最后兜底；列表/下载主力走 raw 与 CDN）
 async function hubFetchBlob(owner, repo, branch, filePath, sha) {
   const enc = encodeURI(filePath);
+  // CDN 优先（国内稳定可达）+ 时间戳破缓存；raw 次之；API 最后
   for (const u of [
-    `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/` + enc,
-    `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${branch}/` + enc
-  ]) { try { return await httpsGet(u, 90000); } catch (e) {} }
+    `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${branch}/` + enc + '?t=' + Date.now(),
+    `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/` + enc
+  ]) { try { const b = await httpsGet(u, 90000); if (b && b.length) return b; } catch (e) {} }
   if (sha) {
     try {
       const b = JSON.parse((await httpsGet(`https://api.github.com/repos/${owner}/${repo}/git/blobs/` + sha, 180000)).toString('utf-8'));
@@ -1208,6 +1207,15 @@ async function hubCatalog() {
 let _hubTree = null, _hubTreeTs = 0;
 async function hubTree() {
   if (_hubTree && Date.now() - _hubTreeTs < 1800000) return _hubTree;
+  // 优先 CDN 的 filelist.json（国内稳定，不碰 api.github.com）；失败再退回 API
+  try {
+    const j = JSON.parse((await httpsGet(`https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/filelist.json?t=` + Date.now(), 30000)).toString('utf-8'));
+    if (j.files) {
+      _hubTree = Object.keys(j.files).map(path => ({ path, type: 'blob', sha: j.files[path].sha }));
+      _hubTreeTs = Date.now();
+      return _hubTree;
+    }
+  } catch (e) {}
   const buf = await httpsGet(`https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/git/trees/${HUB_BRANCH}?recursive=1`, 60000);
   const j = JSON.parse(buf.toString('utf-8'));
   if (!j.tree) throw new Error(j.message || '仓库目录读取失败');
@@ -2867,59 +2875,37 @@ function diffRemoteFiles(files) {
     } catch (e) { return true; }
   });
 }
-async function latestCommitSha() {
-  // 加时间戳破缓存：CDN/代理可能缓存旧 sha，导致"更新完又提示更新"的死循环
+// 版本号检查：只走 jsDelivr CDN（国内稳定可达），不碰 api.github.com（常被墙/限流403）
+// 用带时间戳的 URL 破 CDN 缓存；失败返回 null，绝不抛错
+async function remoteVersionGet() {
   for (const u of [
-    `https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/commits/${HUB_BRANCH}?t=` + Date.now(),
-    `https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/git/ref/heads/${HUB_BRANCH}?t=` + Date.now()
+    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/version.json?t=` + Date.now(),
+    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@main/version.json?x=` + Math.random()
   ]) {
     try {
-      const j = JSON.parse((await httpsGet(u, 30000)).toString('utf-8'));
-      const sha = j.sha || (j.object && j.object.sha);
-      if (sha) return sha;
+      const j = JSON.parse((await httpsGet(u, 25000)).toString('utf-8'));
+      if (j && j.version) return j.version;
     } catch (e) {}
   }
   return null;
 }
-// 走 GitHub API contents 读文件：api.github.com 可走系统代理、且无 CDN 缓存
-// （raw 在国内常被墙、jsDelivr 会缓存旧版，版本号/更新日志必须拿最新）
-async function hubFileFresh(pathInRepo) {
-  try {
-    const j = JSON.parse((await httpsGet(`https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/contents/${encodeURI(pathInRepo)}?t=` + Date.now(), 30000)).toString('utf-8'));
-    if (j.content) return Buffer.from(j.content.replace(/\s/g, ''), 'base64').toString('utf-8');
-  } catch (e) {}
-  return null;
-}
-async function remoteVersionGet() {
-  const txt = await hubFileFresh('version.json');
-  if (txt) { try { const j = JSON.parse(txt); if (j.version) return j.version; } catch (e) {} }
-  // 兜底 CDN
-  try {
-    const j = JSON.parse((await httpsGet(`https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/version.json?t=` + Date.now(), 30000)).toString('utf-8'));
-    if (j && j.version) return j.version;
-  } catch (e) {}
-  return null;
+function verCompare(a, b) {
+  const pa = String(a || '0').split('.').map(Number), pb = String(b || '0').split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] || 0, y = pb[i] || 0;
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  return 0;
 }
 async function checkForUpdates() {
-  // commit sha 只是辅助信息，失败（403/超时/限流）不能让整个检查挂掉
-  const latest = await latestCommitSha().catch(() => null);
-  const cur = updateCommit || APP_BUILD;
-  // 不再只信 commit 标记：始终比对本地文件 sha，标记错误/写盘失败时能自愈
-  let changed = 0, total = 0;
-  try {
-    const tree = await hubTree();
-    const files = tree.filter(t => t.type === 'blob' && t.path.startsWith('src/'));
-    total = files.length;
-    changed = diffRemoteFiles(files).length;
-  } catch (e) {}
-  const rv = await remoteVersionGet().catch(() => null);
-  if (rv) remoteVersion = rv;
-  const currentVersion = updateCommit ? remoteVersion : APP_VERSION;
-  // 判据：以 commit 标记为准（安装目录与源码仓库天然有打包差异，不能用文件 sha 判断）。
-  // latestCommitSha 失败时视为无更新，避免误报死循环。
-  const hasUpdate = !!latest && latest !== cur;
-  return { latest, current: cur, hasUpdate, changed, total,
-           version: rv || remoteVersion, currentVersion };
+  // 完全不碰 api.github.com：版本号从 CDN 读，本地版本从 settings 的 lastVersion 或出厂版本
+  const latestV = await remoteVersionGet().catch(() => null);
+  let localV = '';
+  try { localV = (JSON.parse(fs.readFileSync(SETTINGS, 'utf-8')).lastVersion) || ''; } catch (e) {}
+  if (!localV) localV = APP_VERSION;
+  const hasUpdate = !!(latestV && verCompare(latestV, localV) > 0);
+  return { latest: latestV, current: localV, hasUpdate, changed: 0, total: 0,
+           version: latestV, currentVersion: localV };
 }
 let _updateDialogShown = false;   // 弹窗只弹一次，避免每小时打扰
 function notifyUpdate(r) {
@@ -2970,7 +2956,7 @@ ipcMain.handle('updater-apply', async () => {
     const todo = diffRemoteFiles(files);   // 增量：只下载本地缺失或内容不一致的文件
     if (!todo.length) {
       const latest = await latestCommitSha().catch(() => null);
-      if (latest) { updateCommit = latest; saveSettings(); }
+      if (latest) { updateCommit = latest; lastVersion = remoteVersion || APP_VERSION; saveSettings(); }
       return { ok: true, files: 0, skipped: files.length, failed: 0, needRestart: false };
     }
     const root = srcRoot();
@@ -2988,7 +2974,7 @@ ipcMain.handle('updater-apply', async () => {
     }
     if (fail > 0) throw new Error(`更新不完整（成功 ${ok}/${todo.length}，失败 ${fail}），未写入版本标记；请检查网络后重试`);
     const latest = await latestCommitSha().catch(() => null);
-    if (latest) { updateCommit = latest; saveSettings(); }
+    if (latest) { updateCommit = latest; lastVersion = remoteVersion || APP_VERSION; saveSettings(); }
     return { ok: true, files: ok, skipped: files.length - todo.length, failed: fail, needRestart: true };
   } catch (e) { return { error: e.message }; }
 });
