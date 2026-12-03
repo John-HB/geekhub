@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage, screen, globalShortcut, clipboard, dialog, desktopCapturer } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage, screen, globalShortcut, clipboard, dialog, desktopCapturer, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -181,19 +181,19 @@ let pickerWindow = null;
 // ===== 更新日志：从 GitHub 拉 CHANGELOG.md，软件内可查看本次及历史记录 =====
 let changelogWindow = null;
 let _changelogCache = null, _changelogTs = 0;
-async function changelogGet() {
-  if (_changelogCache && Date.now() - _changelogTs < 600000) return _changelogCache;
-  const enc = encodeURI('CHANGELOG.md');
-  let text = null;
-  // raw 优先（jsDelivr 对 CHANGELOG/version 这类频繁改动的文件缓存严重，会导致版本显示旧值）
-  for (const u of [
-    `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/` + enc + '?t=' + Date.now(),
-    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/` + enc + '?t=' + Date.now()
-  ]) {
-    try { text = (await httpsGet(u, 30000)).toString('utf-8'); if (text && text.includes('#')) break; } catch (e) {}
-  }
-  if (text) { _changelogCache = text; _changelogTs = Date.now(); }
-  return text || null;
+function changelogGet() {
+  if (_changelogCache && Date.now() - _changelogTs < 600000) return Promise.resolve(_changelogCache);
+  // GitHub API contents 优先（走系统代理、无 CDN 缓存），raw/jsDelivr 兜底
+  return hubFileFresh('CHANGELOG.md').then(text => {
+    if (!text || !text.includes('#')) {
+      return httpsGet(`https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/CHANGELOG.md?t=` + Date.now(), 30000)
+        .then(b => b.toString('utf-8')).catch(() => null);
+    }
+    return text;
+  }).then(text => {
+    if (text && text.includes('#')) { _changelogCache = text; _changelogTs = Date.now(); return text; }
+    return null;
+  });
 }
 ipcMain.handle('changelog-get', () => changelogGet());
 function openChangelog() {
@@ -1140,22 +1140,25 @@ const GH_API = 'https://api.github.com/repos/Eikanya/live2d-model/contents/';
 const GH_CDN = 'https://cdn.jsdelivr.net/gh/Eikanya/live2d-model@master/';
 let _marketCache = { key: null, items: [], ts: 0 };
 function httpsGet(target, timeout) {
+  // 用 Electron net：自动走 Windows 系统代理（Node 的 https 模块不走代理，国内网络下
+  // api.github.com / raw.githubusercontent.com 会超时，导致更新检测永远显示"已是最新"）
   return new Promise((resolve, reject) => {
-    const u = url.parse(target);
-    const req = https.get({
-      hostname: u.hostname, path: u.path, method: 'GET',
-      headers: { 'User-Agent': 'GeekHub', 'Accept': 'application/vnd.github+json' }
-    }, res => {
+    let req;
+    try { req = net.request(target); } catch (e) { return reject(e); }
+    const chunks = [];
+    const timer = setTimeout(() => { try { req.abort(); } catch (e) {} reject(new Error('timeout')); }, timeout || 30000);
+    req.on('response', res => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        clearTimeout(timer);
         return httpsGet(res.headers.location, timeout).then(resolve, reject);
       }
-      if (res.statusCode !== 200) { res.resume(); return reject(new Error('HTTP ' + res.statusCode)); }
-      const chunks = [];
-      res.on('data', c => chunks.push(c));
-      res.on('end', () => resolve(Buffer.concat(chunks)));
+      if (res.statusCode !== 200) { res.resume(); clearTimeout(timer); return reject(new Error('HTTP ' + res.statusCode)); }
+      res.on('data', c => chunks.push(Buffer.from(c)));
+      res.on('end', () => { clearTimeout(timer); resolve(Buffer.concat(chunks)); });
+      res.on('error', e => { clearTimeout(timer); reject(e); });
     });
-    req.setTimeout(timeout || 30000, () => req.destroy(new Error('timeout')));
-    req.on('error', reject);
+    req.on('error', e => { clearTimeout(timer); reject(e); });
+    req.end();
   });
 }
 // ===== 自有精选模型库（公开仓库 John-HB/geekhub 的 models/ 分区） =====
@@ -2861,17 +2864,23 @@ async function latestCommitSha() {
   const buf = await httpsGet(`https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/commits/${HUB_BRANCH}`, 30000);
   return JSON.parse(buf.toString('utf-8')).sha;
 }
+// 走 GitHub API contents 读文件：api.github.com 可走系统代理、且无 CDN 缓存
+// （raw 在国内常被墙、jsDelivr 会缓存旧版，版本号/更新日志必须拿最新）
+async function hubFileFresh(pathInRepo) {
+  try {
+    const j = JSON.parse((await httpsGet(`https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/contents/${encodeURI(pathInRepo)}?t=` + Date.now(), 30000)).toString('utf-8'));
+    if (j.content) return Buffer.from(j.content.replace(/\s/g, ''), 'base64').toString('utf-8');
+  } catch (e) {}
+  return null;
+}
 async function remoteVersionGet() {
-  const enc = encodeURI('version.json?t=' + Date.now());
-  for (const u of [
-    `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/version.json?t=` + Date.now(),
-    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/version.json?t=` + Date.now()
-  ]) {
-    try {
-      const j = JSON.parse((await httpsGet(u, 30000)).toString('utf-8'));
-      if (j && j.version) return j.version;
-    } catch (e) {}
-  }
+  const txt = await hubFileFresh('version.json');
+  if (txt) { try { const j = JSON.parse(txt); if (j.version) return j.version; } catch (e) {} }
+  // 兜底 CDN
+  try {
+    const j = JSON.parse((await httpsGet(`https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/version.json?t=` + Date.now(), 30000)).toString('utf-8'));
+    if (j && j.version) return j.version;
+  } catch (e) {}
   return null;
 }
 async function checkForUpdates() {
