@@ -460,6 +460,7 @@ class Installer(tk.Tk):
 
     # ---- 页4 完成 ----
     def page_done(self, dest):
+        self._done_dir = dest
         self.clear()
         f = tk.Frame(self.container, bg=BG)
         f.pack(fill='both', expand=True)
@@ -472,9 +473,15 @@ class Installer(tk.Tk):
         bar = tk.Frame(f, bg=BG)
         bar.pack(pady=(28, 0))
         self.btn(bar, '打开安装目录', lambda: os.startfile(dest)).pack(side='left', padx=5)
-        self.btn(bar, '立即启动 GeekHub',
-                 lambda: subprocess.Popen([os.path.join(dest, 'GeekHub.exe')], cwd=dest),
-                 primary=True).pack(side='left', padx=5)
+        self.btn(bar, '立即启动 GeekHub', self.launch_and_close, primary=True).pack(side='left', padx=5)
+
+    def launch_and_close(self):
+        """启动 GeekHub 后自动关闭安装窗口"""
+        dest = getattr(self, '_done_dir', '')
+        try:
+            subprocess.Popen([os.path.join(dest, 'GeekHub.exe')], cwd=dest)
+        finally:
+            self.destroy()
 
 if __name__ == '__main__':
     Installer().mainloop()
