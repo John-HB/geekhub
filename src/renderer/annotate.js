@@ -227,6 +227,7 @@ cv.addEventListener('mousedown', e => {
   closePops();
   const [x, y] = pos(e);
   if (tool === 'text') {
+    e.preventDefault();   // 阻止画板抢焦点，保证输入框能保持 focus
     if (tiActive) commitText();   // 输入中再点画板 → 先落字，再决定是否新开
     else openTextInput(x, y);
     return;
@@ -430,9 +431,16 @@ function openTextInput(x, y) {
   ti.value = '';
   ti.classList.add('editing');
   tiActive = true;
-  // 透明窗口下 focus 需要延迟 + 多次尝试
-  const focusIt = () => { try { ti.focus({ preventScroll: true }); } catch (e) { ti.focus(); } };
-  focusIt(); setTimeout(focusIt, 20); setTimeout(focusIt, 120);
+  clearTimeout(ti._blurTimer);
+  // 透明窗口下 focus 需要多次延迟尝试；每次都检查仍 active 才 focus
+  const focusIt = () => {
+    if (!tiActive) return;
+    try { ti.focus({ preventScroll: true }); } catch (e) { try { ti.focus(); } catch (e2) {} }
+  };
+  focusIt();
+  [40, 120].forEach(ms => setTimeout(() => {
+    if (tiActive && document.activeElement !== ti) focusIt();
+  }, ms));
 }
 function closeTextInput() {
   ti.classList.remove('editing');
@@ -449,13 +457,26 @@ ti.addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); commitText(); }
   else if (e.key === 'Escape') { e.preventDefault(); closeTextInput(); }
 });
-ti.addEventListener('blur', () => { if (tiActive) setTimeout(() => { if (tiActive) commitText(); }, 150); });
+// 失焦不立即提交：透明窗口下焦点易被抢。空内容时保持住，让用户输入；
+// 有内容时延迟提交，但如果焦点回来了就取消提交。
+ti.addEventListener('blur', () => {
+  if (!tiActive) return;
+  clearTimeout(ti._blurTimer);
+  ti._blurTimer = setTimeout(() => {
+    if (!tiActive) return;
+    if (document.activeElement === ti) return;   // 焦点回来了，不提交
+    if (!ti.value.trim()) return;                 // 空内容：保持输入框，不关闭
+    commitText();
+  }, 600);
+});
+ti.addEventListener('focus', () => { clearTimeout(ti._blurTimer); });
 function commitText() {
   if (!tiActive) return;
   const v = ti.value.trim();
   const p = tiPos;
+  if (!v) { closeTextInput(); return; }   // 空内容：关闭（如点画板别处/Esc）
   closeTextInput();
-  if (!v || !p) return;
+  if (!p) return;
   snapshot();
   ctx.save(); ctx.fillStyle = color;
   ctx.font = 'bold 22px "Microsoft YaHei", sans-serif'; ctx.textBaseline = 'top';
