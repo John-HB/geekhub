@@ -2856,11 +2856,14 @@ function gitBlobSha(buf) {
 }
 function diffRemoteFiles(files) {
   const root = srcRoot();
+  // 比对时忽略 CRLF/LF 差异：Windows 上写入的文件会被转成 CRLF，若按字节比对
+  // 会导致"每次都提示有更新、下载后仍不一致"的死循环
+  const norm = b => Buffer.from(b.toString('utf-8').replace(/\r\n/g, '\n'));
   return files.filter(t => {
     try {
       const local = path.join(root, t.path.slice(4).replace(/\//g, path.sep));
       if (!fs.existsSync(local)) return true;                 // 本地缺失 → 需下载
-      return gitBlobSha(fs.readFileSync(local)) !== t.sha;    // 内容不一致 → 需更新
+      return gitBlobSha(norm(fs.readFileSync(local))) !== t.sha;
     } catch (e) { return true; }
   });
 }
@@ -2901,9 +2904,14 @@ async function checkForUpdates() {
   } catch (e) {}
   const rv = await remoteVersionGet().catch(() => null);
   if (rv) remoteVersion = rv;
+  // 唯一判据：本地文件与远端有实际差异。commit 标记只用于显示，不参与判断——
+  // 否则用户手动覆盖过文件/标记丢失时，会陷入"已是最新却一直提示更新"的死循环
+  const hasUpdate = changed > 0;
+  if (!hasUpdate && latest) {
+    // 文件已一致：静默把标记同步到最新，避免下次误判
+    if (updateCommit !== latest) { updateCommit = latest; saveSettings(); }
+  }
   const currentVersion = updateCommit ? remoteVersion : APP_VERSION;
-  // 文件有差异就算有更新（即使 commit 标记显示已是最新）
-  const hasUpdate = (changed > 0) || (!!latest && latest !== cur);
   return { latest, current: cur, hasUpdate, changed, total,
            version: rv || remoteVersion, currentVersion };
 }
