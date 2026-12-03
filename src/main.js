@@ -1160,7 +1160,7 @@ function httpsGet(target, timeout) {
   });
 }
 // ===== 自有精选模型库（公开仓库 John-HB/geekhub 的 models/ 分区） =====
-const HUB_OWNER = 'John-HB', HUB_REPO = 'geekhub', HUB_BRANCH = 'main';
+const HUB_OWNER = 'John-HB', HUB_REPO = 'geekhub', HUB_BRANCH = 'master';
 // 三通道取文件：raw → jsDelivr CDN → GitHub API blob(按 sha)，任一成功即可
 // （api.github.com 匿名限流 60 次/小时，仅作最后兜底；列表/下载主力走 raw 与 CDN）
 async function hubFetchBlob(owner, repo, branch, filePath, sha) {
@@ -2880,7 +2880,7 @@ function diffRemoteFiles(files) {
 async function remoteVersionGet() {
   for (const u of [
     `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/version.json?t=` + Date.now(),
-    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@main/version.json?x=` + Math.random()
+    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@master/version.json?x=` + Math.random()
   ]) {
     try {
       const j = JSON.parse((await httpsGet(u, 25000)).toString('utf-8'));
@@ -2898,16 +2898,17 @@ function verCompare(a, b) {
   return 0;
 }
 async function checkForUpdates() {
-  // 网络环境复杂（GitHub API 可能 403、CDN @main 缓存锁死），自动检查并不可靠。
-  // 统一以本地版本文件为准显示，不再发起网络请求，避免误报"新版本是旧的"或 403。
+  // 全走 CDN @master 通道（实测不被缓存锁死，国内可达），不碰 api.github.com
+  const latestV = await remoteVersionGet().catch(() => null);
   let localV = '';
   try { localV = (JSON.parse(fs.readFileSync(SETTINGS, 'utf-8')).lastVersion) || ''; } catch (e) {}
   if (!localV) {
     try { localV = JSON.parse(fs.readFileSync(path.join(path.dirname(RES), 'version.json'), 'utf-8')).version; } catch (e) {}
   }
   if (!localV) localV = APP_VERSION;
-  return { latest: null, current: localV, hasUpdate: false, changed: 0, total: 0,
-           version: localV, currentVersion: localV };
+  const hasUpdate = !!(latestV && verCompare(latestV, localV) > 0);
+  return { latest: latestV, current: localV, hasUpdate, changed: 0, total: 0,
+           version: latestV || localV, currentVersion: localV };
 }
 let _updateDialogShown = false;   // 弹窗只弹一次，避免每小时打扰
 function notifyUpdate(r) {
