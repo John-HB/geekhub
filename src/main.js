@@ -2957,8 +2957,7 @@ ipcMain.handle('updater-apply', async () => {
     const files = tree.filter(t => t.type === 'blob' && t.path.startsWith('src/'));
     const todo = diffRemoteFiles(files);   // 增量：只下载本地缺失或内容不一致的文件
     if (!todo.length) {
-      const latest = await latestCommitSha().catch(() => null);
-      if (latest) { updateCommit = latest; lastVersion = remoteVersion || APP_VERSION; saveSettings(); }
+      lastVersion = remoteVersion || APP_VERSION; saveSettings();
       return { ok: true, files: 0, skipped: files.length, failed: 0, needRestart: false };
     }
     const root = srcRoot();
@@ -2975,8 +2974,7 @@ ipcMain.handle('updater-apply', async () => {
       } else fail++;
     }
     if (fail > 0) throw new Error(`更新不完整（成功 ${ok}/${todo.length}，失败 ${fail}），未写入版本标记；请检查网络后重试`);
-    const latest = await latestCommitSha().catch(() => null);
-    if (latest) { updateCommit = latest; lastVersion = remoteVersion || APP_VERSION; saveSettings(); }
+    lastVersion = remoteVersion || APP_VERSION; saveSettings();
     return { ok: true, files: ok, skipped: files.length - todo.length, failed: fail, needRestart: true };
   } catch (e) { return { error: e.message }; }
 });
