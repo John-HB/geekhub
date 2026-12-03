@@ -120,22 +120,63 @@
     model.scale.set(Math.min(W / model.width, H / model.height) * 0.98);
     model.x = 0; model.y = 0;
 
-    // 阶段2 精调：用 PIXI 的 getBounds()（同步、稳定、不依赖渲染时机）迭代缩放到窗口内。
-    // 不再用 extract 像素扫描——它在模型刚加载/不同帧时结果不稳定，导致适配时灵时不灵、
-    // 脚被裁。getBounds 是模型的实际显示框，等比缩放后 m.width/m.height 同步变化，可靠。
+    // 阶段2 精调：按「真实可见像素内容」缩放定位，而不是 getBounds（它含大量透明边距，
+    // 导致人物只占窗口上半、下面空白）。extract 扫描必须等模型渲染稳定后再做。
     const raf = async (n) => { for (let i = 0; i < n; i++) await new Promise(r => requestAnimationFrame(r)); };
-    await raf(2);
-    // 留 16% 余量给呼吸/摆手/迈腿动画，内容最多占窗口 84%，脚永远在框内
-    const targetW = W * 0.84, targetH = H * 0.84;
-    const fitScale = Math.min(targetW / model.width, targetH / model.height);
-    if (fitScale > 0 && isFinite(fitScale)) {
-      // fitScale 是「在当前显示尺寸基础上再乘的倍数」，必须乘现有 scale，不能直接赋值
-      model.scale.set(model.scale.x * fitScale);
-      await raf(2);
-      // 等比缩放到窗口内后居中（用缩放后的实际显示框）
-      const gb = model.getBounds();
-      model.x += W / 2 - (gb.x + gb.width / 2);
-      model.y += H / 2 - (gb.y + gb.height / 2);
+    // 扫描可见像素在 extract 画布里的边界 + 画布尺寸（画布尺寸 = 模型当前显示框）
+    const scanPixels = () => {
+      const cv = app.renderer.plugins.extract.canvas(app.stage);
+      const cw = cv.width, ch = cv.height;
+      if (!cw || !ch) return null;
+      const d = cv.getContext('2d').getImageData(0, 0, cw, ch).data;
+      let minX = cw, maxX = -1, minY = ch, maxY = -1;
+      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+        if (d[(y * cw + x) * 4 + 3] > 8) {
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+        }
+      }
+      if (maxX <= minX || maxY <= minY) return null;
+      return { minX, maxX, minY, maxY, cw, ch };
+    };
+    // 等渲染出内容 + 多帧取并集（覆盖呼吸/摆手动画的最大范围）
+    async function visibleBox() {
+      let u = null;
+      for (let k = 0; k < 24; k++) {
+        const r = scanPixels();
+        if (r) {
+          if (!u) u = { ...r };
+          else {
+            u.minX = Math.min(u.minX, r.minX); u.minY = Math.min(u.minY, r.minY);
+            u.maxX = Math.max(u.maxX, r.maxX); u.maxY = Math.max(u.maxY, r.maxY);
+            u.cw = r.cw; u.ch = r.ch;
+          }
+        }
+        await raf(2);
+      }
+      return u;
+    }
+    await raf(6);                        // 等模型首帧渲染
+    let box = await visibleBox();
+    if (box) {
+      // 可见内容当前的实际显示像素 = 模型显示尺寸 × 内容占画布的比例
+      const contW = model.width * (box.maxX - box.minX) / box.cw;
+      const contH = model.height * (box.maxY - box.minY) / box.ch;
+      // 留 14% 余量给动画，可见内容占窗口 86%，填满窗口但不贴边（脚不会被裁）
+      const fit = Math.min(W * 0.86 / contW, H * 0.86 / contH);
+      if (fit > 0 && isFinite(fit)) {
+        model.scale.set(model.scale.x * fit);   // fit 是倍数，必须乘现有 scale
+        await raf(6);
+        const box2 = await visibleBox();
+        if (box2) {
+          const gb = model.getBounds();
+          // 可见内容中心在屏幕上的位置（画布坐标 → 屏幕，1:1 等比）
+          const cx = gb.x + (box2.minX + box2.maxX) / 2 / box2.cw * gb.width;
+          const cy = gb.y + (box2.minY + box2.maxY) / 2 / box2.ch * gb.height;
+          model.x += W / 2 - cx;               // 水平居中
+          model.y += H * 0.48 - cy;            // 垂直略偏上：底部留余量，脚贴地但不被裁
+        }
+      }
     }
 
     document.getElementById('loading').remove();
