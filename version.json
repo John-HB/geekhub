@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.1.1",
   "name": "GeekHub",
-  "notes": "更新自愈机制+一键修复脚本"
+  "notes": "网络根因修复: Electron net走系统代理+强制修复脚本"
 }
