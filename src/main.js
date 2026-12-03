@@ -2877,17 +2877,20 @@ async function remoteVersionGet() {
 async function checkForUpdates() {
   const latest = await latestCommitSha();
   const cur = updateCommit || APP_BUILD;
+  // 不再只信 commit 标记：始终比对本地文件 sha，标记错误/写盘失败时能自愈
   let changed = 0, total = 0;
-  if (latest && latest !== cur) {
+  try {
     const tree = await hubTree();
     const files = tree.filter(t => t.type === 'blob' && t.path.startsWith('src/'));
     total = files.length;
     changed = diffRemoteFiles(files).length;
-  }
+  } catch (e) {}
   const rv = await remoteVersionGet();
   if (rv) remoteVersion = rv;
   const currentVersion = updateCommit ? remoteVersion : APP_VERSION;
-  return { latest, current: cur, hasUpdate: !!latest && latest !== cur, changed, total,
+  // 文件有差异就算有更新（即使 commit 标记显示已是最新）
+  const hasUpdate = (changed > 0) || (!!latest && latest !== cur);
+  return { latest, current: cur, hasUpdate, changed, total,
            version: rv || remoteVersion, currentVersion };
 }
 let _updateDialogShown = false;   // 弹窗只弹一次，避免每小时打扰
@@ -2945,7 +2948,7 @@ ipcMain.handle('updater-apply', async () => {
         ok++;
       } else fail++;
     }
-    if (fail > todo.length / 2) throw new Error(`更新不完整（成功 ${ok}/${todo.length}），未写入版本标记`);
+    if (fail > 0) throw new Error(`更新不完整（成功 ${ok}/${todo.length}，失败 ${fail}），未写入版本标记；请检查网络后重试`);
     const latest = await latestCommitSha().catch(() => null);
     if (latest) { updateCommit = latest; saveSettings(); }
     return { ok: true, files: ok, skipped: files.length - todo.length, failed: fail, needRestart: true };
