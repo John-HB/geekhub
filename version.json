@@ -1,5 +1,5 @@
 {
-  "version": "1.1.1",
+  "version": "1.1.2",
   "name": "GeekHub",
-  "notes": "网络根因修复: Electron net走系统代理+强制修复脚本"
+  "notes": "修复选择桌宠窗口空白"
 }
