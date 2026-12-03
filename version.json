@@ -1,5 +1,5 @@
 {
-  "version": "1.0.8",
+  "version": "1.0.9",
   "name": "GeekHub",
-  "notes": "软件内查看更新日志"
+  "notes": "修复热更新写入路径(此前所有更新从未真正生效)+新增Natori/Ren角色"
 }
