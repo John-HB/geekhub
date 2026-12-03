@@ -2900,6 +2900,7 @@ function verCompare(a, b) {
 async function checkForUpdates() {
   // 全走 CDN @master 通道（实测不被缓存锁死，国内可达），不碰 api.github.com
   const latestV = await remoteVersionGet().catch(() => null);
+  if (latestV) remoteVersion = latestV;   // 同步全局，避免别处用到陈旧的出厂值
   let localV = '';
   try { localV = (JSON.parse(fs.readFileSync(SETTINGS, 'utf-8')).lastVersion) || ''; } catch (e) {}
   if (!localV) {
@@ -2958,7 +2959,11 @@ ipcMain.handle('updater-apply', async () => {
     const files = tree.filter(t => t.type === 'blob' && t.path.startsWith('src/'));
     const todo = diffRemoteFiles(files);   // 增量：只下载本地缺失或内容不一致的文件
     if (!todo.length) {
-      lastVersion = remoteVersion || APP_VERSION; saveSettings();
+      // 写回真实远端版本（不能用手全局 remoteVersion，它初始化为出厂值 1.0.1 且从不更新，
+      // 写回它会导致"更新完又提示更新"的死循环）
+      const v = await remoteVersionGet().catch(() => null);
+      if (v) { lastVersion = v; remoteVersion = v; }
+      saveSettings();
       return { ok: true, files: 0, skipped: files.length, failed: 0, needRestart: false };
     }
     const root = srcRoot();
@@ -2975,7 +2980,9 @@ ipcMain.handle('updater-apply', async () => {
       } else fail++;
     }
     if (fail > 0) throw new Error(`更新不完整（成功 ${ok}/${todo.length}，失败 ${fail}），未写入版本标记；请检查网络后重试`);
-    lastVersion = remoteVersion || APP_VERSION; saveSettings();
+    const v = await remoteVersionGet().catch(() => null);
+    if (v) { lastVersion = v; remoteVersion = v; }
+    saveSettings();
     return { ok: true, files: ok, skipped: files.length - todo.length, failed: fail, needRestart: true };
   } catch (e) { return { error: e.message }; }
 });
