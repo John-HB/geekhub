@@ -120,33 +120,37 @@
     model.scale.set(Math.min(W / model.width, H / model.height) * 0.98);
     model.x = 0; model.y = 0;
 
+    // 真实内容包围盒：extract 出来的画布尺寸 = 模型当前显示尺寸（可能远小于窗口），
+    // 内容像素坐标必须按画布实际尺寸换算，不能直接拿窗口 W/H 当画布尺寸——
+    // 否则大模型的透明边距会让缩放系数被算得过大，模型被放大到超出窗口"显示不全"。
     const contentBounds = () => {
-      const cv = app.renderer.plugins.extract.canvas(app.stage);   // 渲染结果转 2D canvas
+      const cv = app.renderer.plugins.extract.canvas(app.stage);
+      const cw = cv.width, ch = cv.height;            // 画布实际尺寸 = 模型显示尺寸
+      if (!cw || !ch) return null;
       const ctx = cv.getContext('2d');
-      const data = ctx.getImageData(0, 0, W, H).data;
-      let minX = W, maxX = -1, minY = H, maxY = -1;
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        if (data[(y * W + x) * 4 + 3] > 8) {
+      const data = ctx.getImageData(0, 0, cw, ch).data;
+      let minX = cw, maxX = -1, minY = ch, maxY = -1;
+      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+        if (data[(y * cw + x) * 4 + 3] > 8) {
           if (x < minX) minX = x; if (x > maxX) maxX = x;
           if (y < minY) minY = y; if (y > maxY) maxY = y;
         }
       }
       if (maxX <= minX || maxY <= minY) return null;
-      return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+      return { x: minX, y: minY, w: maxX - minX, h: maxY - minY, cw, ch };
     };
-    // 阶段2 精调——按真实内容包围盒缩放并居中
-    for (let i = 0; i < 4; i++) await new Promise(r => requestAnimationFrame(r));
+    const raf = async (n) => { for (let i = 0; i < n; i++) await new Promise(r => requestAnimationFrame(r)); };
+    // 阶段2 精调：让真实内容（不含透明边距）填满窗口的 94%×92%，且完整不裁剪
+    await raf(4);
     let b = contentBounds();
     if (b) {
-      const rs = Math.min(W * 0.94 / b.w, H * 0.92 / b.h);
+      // 内容占「模型显示尺寸」的比例 → 内容当前实际显示像素 = 模型显示尺寸 × 比例
+      const contW = model.width * (b.w / b.cw);
+      const contH = model.height * (b.h / b.ch);
+      const rs = Math.min(W * 0.94 / contW, H * 0.92 / contH);
       if (rs > 0 && isFinite(rs)) {
         model.scale.set(model.scale.x * rs);
-        for (let i = 0; i < 4; i++) await new Promise(r => requestAnimationFrame(r));
-        b = contentBounds();
-        if (b) {
-          model.x += (W - b.w) / 2 - b.x;          // 内容水平居中
-          model.y += (H * 0.52 - b.h / 2) - b.y;   // 内容中心落在窗口 52% 高度
-        }
+        await raf(4);
       }
     }
 
