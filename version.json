@@ -1,6 +1,6 @@
 {
-  "version": "1.1.4",
+  "version": "1.1.5",
   "name": "GeekHub",
-  "notes": "检查更新彻底不依赖api.github.com(走CDN), 修复403",
+  "notes": "修复裁剪/清空内容复活/保存打开文件夹/安装器UI与导航",
   "commit": "b584475"
 }
