@@ -3122,6 +3122,15 @@ ipcMain.handle('annotate-copy-image', (event, dataUrl) => {
   } catch (e) { return { error: e.message }; }
 });
 
+// 屏幕标注：在文件管理器中显示保存的图片（解决"不知道存哪"）
+ipcMain.handle('annotate-reveal', (event, file) => {
+  try {
+    if (file && fs.existsSync(file)) shell.showItemInFolder(file);
+    else shell.openPath(path.join(app.getPath('desktop'), 'GeekHub标注'));
+    return { ok: true };
+  } catch (e) { return { error: e.message }; }
+});
+
 ipcMain.handle('clip-list', () => clipboardHistory);
 ipcMain.handle('clip-copy', (event, text) => { clipboard.writeText(text); return { ok: true }; });
 ipcMain.handle('clip-clear', () => { clipboardHistory = []; saveClipboardHistory(); return { ok: true }; });

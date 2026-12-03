@@ -2,6 +2,8 @@
 // 透明窗口禁用 transform（鼠标命中会错位），定位全用 left/top
 const cv = document.getElementById('board');
 const ctx = cv.getContext('2d');
+const cropCv = document.getElementById('crop-overlay');   // 裁剪选区专用层，与主画板分离
+const cctx = cropCv.getContext('2d');
 const dpr = window.devicePixelRatio || 1;
 const bar = document.getElementById('toolbar');
 const popTool = document.getElementById('pop-tool');
@@ -17,11 +19,14 @@ let cropping = false, cropRect = null, cropFixed = false;   // cropRect: {x,y,w,
 const cropBar = document.getElementById('crop-bar');
 
 function resize() {
-  cv.width = Math.round(innerWidth * dpr);
-  cv.height = Math.round(innerHeight * dpr);
-  cv.style.width = innerWidth + 'px';
-  cv.style.height = innerHeight + 'px';
+  for (const c of [cv, cropCv]) {
+    c.width = Math.round(innerWidth * dpr);
+    c.height = Math.round(innerHeight * dpr);
+    c.style.width = innerWidth + 'px';
+    c.style.height = innerHeight + 'px';
+  }
   ctx.scale(dpr, dpr);
+  cctx.scale(dpr, dpr);
 }
 resize();
 function toast(msg, ms = 2200) {
@@ -89,11 +94,12 @@ function setTool(t) {
   document.querySelectorAll('.pt').forEach(b => b.classList.toggle('active', b.dataset.tool === t));
   document.getElementById('btn-tool').firstChild.textContent = TOOL_ICON[t] + ' ';
 }
-// 清掉裁剪选区（重绘快照，去掉框）
+// 清掉裁剪选区：只清覆盖层，绝不动主画板/撤销栈（否则会把清空前的内容恢复出来）
 function clearCrop() {
   cropping = false; cropFixed = false; cropRect = null;
   cropBar.classList.add('hidden');
-  restorePreview();
+  cctx.save(); cctx.setTransform(1, 0, 0, 1, 0, 0);
+  cctx.clearRect(0, 0, cropCv.width, cropCv.height); cctx.restore();
 }
 function setColor(c) {
   color = c;
@@ -141,7 +147,8 @@ document.getElementById('btn-clear').onclick = clearAll;
 async function saveShot() {
   const r = await window.api.save();
   if (r.error) return toast('保存失败: ' + r.error);
-  toast('已保存: ' + r.file);
+  toast('已保存到桌面 GeekHub标注 文件夹（已为你打开）', 3500);
+  try { await window.api.reveal(r.file); } catch (e) {}
 }
 document.getElementById('btn-save').onclick = saveShot;
 document.getElementById('btn-pass').onclick = async () => {
@@ -291,22 +298,25 @@ function drawShape(x1, y1, x2, y2) {
 // ---- 裁剪选区：框选矩形 + 显示操作浮层 ----
 function drawCropRect(r) {
   if (!r) return;
-  restorePreview();   // 先恢复快照，避免多次移动叠加框线
+  // 只重绘覆盖层：先清空，绝不碰主画板 ctx（否则清空/撤销后的内容会复活）
+  cctx.save(); cctx.setTransform(1, 0, 0, 1, 0, 0);
+  cctx.clearRect(0, 0, cropCv.width, cropCv.height);
+  cctx.restore();
   const x = Math.round(r.x), y = Math.round(r.y), w = Math.round(r.w), h = Math.round(r.h);
-  ctx.save();
+  cctx.save();
   // 选区外压暗
-  ctx.fillStyle = 'rgba(0,0,0,.42)';
-  ctx.fillRect(0, 0, innerWidth, y);
-  ctx.fillRect(0, y + h, innerWidth, innerHeight - y - h);
-  ctx.fillRect(0, y, x, h);
-  ctx.fillRect(x + w, y, innerWidth - x - w, h);
+  cctx.fillStyle = 'rgba(0,0,0,.42)';
+  cctx.fillRect(0, 0, innerWidth, y);
+  cctx.fillRect(0, y + h, innerWidth, innerHeight - y - h);
+  cctx.fillRect(0, y, x, h);
+  cctx.fillRect(x + w, y, innerWidth - x - w, h);
   // 选区边框（白色虚线 + 蓝色实线）
-  ctx.strokeStyle = '#0a84ff'; ctx.lineWidth = 1.5;
-  ctx.strokeRect(x + 0.5, y + 0.5, w, h);
-  ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 1; ctx.setLineDash([5, 4]);
-  ctx.strokeRect(x + 0.5, y + 0.5, w, h);
-  ctx.setLineDash([]);
-  ctx.restore();
+  cctx.strokeStyle = '#0a84ff'; cctx.lineWidth = 1.5;
+  cctx.strokeRect(x + 0.5, y + 0.5, w, h);
+  cctx.strokeStyle = 'rgba(255,255,255,.85)'; cctx.lineWidth = 1; cctx.setLineDash([5, 4]);
+  cctx.strokeRect(x + 0.5, y + 0.5, w, h);
+  cctx.setLineDash([]);
+  cctx.restore();
 }
 function placeCropBar(r) {
   document.getElementById('crop-size').textContent = Math.round(r.w) + ' × ' + Math.round(r.h);
@@ -346,12 +356,13 @@ async function withCleanCanvas(fn) {
   const wasFixed = cropFixed;
   bar.style.visibility = 'hidden';
   cropBar.classList.add('hidden');
+  cropCv.style.visibility = 'hidden';   // 隐藏选区覆盖层（主画板标注保留）
   const tipEl = document.getElementById('tip');
   const tipVis = tipEl.style.visibility; tipEl.style.visibility = 'hidden';
-  restorePreview();   // 去掉选区框，只留标注内容
-  await new Promise(r => setTimeout(r, 80));
+  await new Promise(r => setTimeout(r, 120));
   try { return await fn(); }
   finally {
+    cropCv.style.visibility = '';
     if (wasFixed && cropRect) { drawCropRect(cropRect); cropBar.classList.remove('hidden'); }
     bar.style.visibility = '';
     tipEl.style.visibility = tipVis;
@@ -379,19 +390,26 @@ async function saveCrop() {
       saved = await window.api.saveImage(dataUrl);
     });
     if (saved.error) return toast('保存失败: ' + saved.error);
-    toast('已保存: ' + saved.file);
+    toast('选区已保存到桌面 GeekHub标注 文件夹（已为你打开）', 3500);
+    try { await window.api.reveal(saved.file); } catch (e) {}
   } catch (e) { toast('保存失败: ' + e.message); }
 }
 // 一键复制整个屏幕（含标注）
 async function copyFull() {
   try {
     bar.style.visibility = 'hidden';
+    cropCv.style.visibility = 'hidden';
+    cropBar.classList.add('hidden');
     const tipEl = document.getElementById('tip');
     const tipVis = tipEl.style.visibility; tipEl.style.visibility = 'hidden';
-    await new Promise(r => setTimeout(r, 80));
+    await new Promise(r => setTimeout(r, 120));
     let r;
     try { r = await window.api.copyImage((await window.api.capture()).dataUrl); }
-    finally { bar.style.visibility = ''; tipEl.style.visibility = tipVis; }
+    finally {
+      cropCv.style.visibility = '';
+      if (cropFixed && cropRect) cropBar.classList.remove('hidden');
+      bar.style.visibility = ''; tipEl.style.visibility = tipVis;
+    }
     if (r && r.error) throw new Error(r.error);
     toast('已复制整个屏幕到剪贴板');
   } catch (e) { toast('复制失败: ' + e.message); }

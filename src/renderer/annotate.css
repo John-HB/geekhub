@@ -1,5 +1,7 @@
 html, body { margin:0; padding:0; width:100vw; height:100vh; overflow:hidden; background:transparent; }
 #board { position:fixed; inset:0; cursor:crosshair; }
+/* 裁剪选区专用覆盖层：与主画板分离，画框不污染标注内容/撤销栈 */
+#crop-overlay { position:fixed; inset:0; pointer-events:none; z-index:5; }
 .hidden { display:none !important; }
 
 /* 主工具栏：微信截图式单行横条，禁用 transform（透明窗口 transform 会错位命中） */
