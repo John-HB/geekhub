@@ -18,6 +18,7 @@
   <span class="tb-sep"></span>
   <button class="tb" id="btn-text" title="文字 (T)">🅣</button>
   <button class="tb" id="btn-undo" title="撤销 (Ctrl+Z)">↩</button>
+  <button class="tb" id="btn-copy" title="复制屏幕到剪贴板 (Ctrl+C)">📋</button>
   <button class="tb" id="btn-save" title="保存截图 (Ctrl+S)">💾</button>
   <button class="tb" id="btn-clear" title="清空画板 (Delete)">🗑️</button>
   <button class="tb" id="btn-pass" title="穿透：把鼠标还给桌面">🖐️</button>
@@ -35,6 +36,7 @@
   <button class="pt" data-tool="ellipse" title="椭圆 (O)"><span>◯</span>椭圆</button>
   <button class="pt" data-tool="text" title="文字 (T)"><span>🅣</span>文字</button>
   <button class="pt" data-tool="eraser" title="橡皮 (E)"><span>🧽</span>橡皮</button>
+  <button class="pt" data-tool="crop" title="裁剪：框选区域复制到剪贴板 (C)"><span>✂️</span>裁剪</button>
 </div>
 
 <!-- 二级浮层：颜色 + 粗细 -->
@@ -54,7 +56,16 @@
   </div>
 </div>
 
-<div id="tip">屏幕标注 · 点工具/颜色弹菜单 · Ctrl+Z 撤销 · Ctrl+S 保存 · Esc 退出</div>
+<!-- 裁剪选区浮层：框选后出现"复制/保存/取消" -->
+<div id="crop-bar" class="hidden">
+  <span id="crop-size">0 × 0</span>
+  <span class="tb-sep"></span>
+  <button id="crop-copy" title="复制选区到剪贴板 (Enter)">📋 复制</button>
+  <button id="crop-save" title="保存选区为图片">💾 保存</button>
+  <button id="crop-cancel" title="取消裁剪 (Esc)">✕</button>
+</div>
+
+<div id="tip">屏幕标注 · 点工具/颜色弹菜单 · Ctrl+Z 撤销 · Ctrl+S 保存 · Ctrl+C 复制 · C 裁剪 · Esc 退出</div>
 <div id="toast" class="hidden"></div>
 <script src="annotate.js"></script>
 </body>

@@ -7,11 +7,14 @@ const bar = document.getElementById('toolbar');
 const popTool = document.getElementById('pop-tool');
 const popColor = document.getElementById('pop-color');
 
-const TOOL_ICON = { pen:'✏️', highlighter:'🖍️', line:'╱', arrow:'➤', rect:'▭', ellipse:'◯', text:'🅣', eraser:'🧽' };
+const TOOL_ICON = { pen:'✏️', highlighter:'🖍️', line:'╱', arrow:'➤', rect:'▭', ellipse:'◯', text:'🅣', eraser:'🧽', crop:'✂️' };
 let color = '#ff3b30', width = 6, tool = 'pen';
 let drawing = false, sx = 0, sy = 0;
 let undoStack = [];
 let passMode = false, exiting = false;
+// 裁剪选区状态
+let cropping = false, cropRect = null, cropFixed = false;   // cropRect: {x,y,w,h} CSS 像素
+const cropBar = document.getElementById('crop-bar');
 
 function resize() {
   cv.width = Math.round(innerWidth * dpr);
@@ -81,9 +84,16 @@ document.addEventListener('mousedown', e => {
 
 // ---- 工具 / 颜色 / 粗细选择 ----
 function setTool(t) {
+  if (tool !== t && (t !== 'crop' || cropping)) clearCrop();
   tool = t;
   document.querySelectorAll('.pt').forEach(b => b.classList.toggle('active', b.dataset.tool === t));
   document.getElementById('btn-tool').firstChild.textContent = TOOL_ICON[t] + ' ';
+}
+// 清掉裁剪选区（重绘快照，去掉框）
+function clearCrop() {
+  cropping = false; cropFixed = false; cropRect = null;
+  cropBar.classList.add('hidden');
+  restorePreview();
 }
 function setColor(c) {
   color = c;
@@ -214,12 +224,24 @@ cv.addEventListener('mousedown', e => {
     else openTextInput(x, y);
     return;
   }
+  if (tool === 'crop') {
+    // 已有固定选区：点选区外重新框选
+    clearCrop();
+    cropping = true; sx = x; sy = y;
+    return;
+  }
   drawing = true; sx = x; sy = y; strokePts = [[x, y]];
   // 所有「拖拽预览」类工具都在按下时快照（形状工具若等 mouseup 才快照，
   // 拖拽期间 restorePreview 会恢复上一次快照 → 清空/撤销后的旧图会回来）
   snapshot();
 });
 cv.addEventListener('mousemove', e => {
+  if (cropping) {
+    const [x, y] = pos(e);
+    cropRect = { x: Math.min(sx, x), y: Math.min(sy, y), w: Math.abs(x - sx), h: Math.abs(y - sy) };
+    drawCropRect(cropRect);
+    return;
+  }
   if (!drawing) return;
   const [x, y] = pos(e);
   if (tool === 'pen' || tool === 'highlighter') {
@@ -235,6 +257,14 @@ cv.addEventListener('mousemove', e => {
   }
 });
 window.addEventListener('mouseup', e => {
+  if (cropping) {
+    cropping = false;
+    if (!cropRect || cropRect.w < 8 || cropRect.h < 8) { clearCrop(); return; }
+    cropFixed = true;
+    drawCropRect(cropRect);
+    placeCropBar(cropRect);
+    return;
+  }
   if (!drawing) return;
   drawing = false;
   // 快照已在 mousedown 保存，这里直接定稿（不再重复 snapshot）
@@ -257,6 +287,119 @@ function drawShape(x1, y1, x2, y2) {
   }
   ctx.restore();
 }
+
+// ---- 裁剪选区：框选矩形 + 显示操作浮层 ----
+function drawCropRect(r) {
+  if (!r) return;
+  restorePreview();   // 先恢复快照，避免多次移动叠加框线
+  const x = Math.round(r.x), y = Math.round(r.y), w = Math.round(r.w), h = Math.round(r.h);
+  ctx.save();
+  // 选区外压暗
+  ctx.fillStyle = 'rgba(0,0,0,.42)';
+  ctx.fillRect(0, 0, innerWidth, y);
+  ctx.fillRect(0, y + h, innerWidth, innerHeight - y - h);
+  ctx.fillRect(0, y, x, h);
+  ctx.fillRect(x + w, y, innerWidth - x - w, h);
+  // 选区边框（白色虚线 + 蓝色实线）
+  ctx.strokeStyle = '#0a84ff'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+  ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 1; ctx.setLineDash([5, 4]);
+  ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+function placeCropBar(r) {
+  document.getElementById('crop-size').textContent = Math.round(r.w) + ' × ' + Math.round(r.h);
+  cropBar.classList.remove('hidden');
+  // 放在选区上方；上方空间不够则放下方；左右夹在屏幕内
+  let left = Math.round(r.x + r.w - cropBar.offsetWidth);
+  let top = Math.round(r.y - cropBar.offsetHeight - 6);
+  if (top < 4) top = Math.round(r.y + r.h + 6);
+  left = Math.max(4, Math.min(innerWidth - cropBar.offsetWidth - 4, left));
+  top = Math.max(4, Math.min(innerHeight - cropBar.offsetHeight - 4, top));
+  cropBar.style.left = left + 'px';
+  cropBar.style.top = top + 'px';
+}
+
+// ---- 截屏合成 + 裁剪 + 复制/保存 ----
+// 用 desktopCapturer 截当前屏幕（含标注窗口的透明叠加），裁剪出选区
+async function captureCropped(rect) {
+  const shot = await window.api.capture();
+  if (shot.error || !shot.dataUrl) throw new Error(shot.error || '屏幕捕获失败');
+  const img = new Image();
+  await new Promise((resolve, reject) => {
+    img.onload = resolve;
+    img.onerror = () => reject(new Error('截图解码失败'));
+    img.src = shot.dataUrl;
+  });
+  // 截图是物理像素，选区是 CSS 像素 → 按比例换算
+  const scaleX = img.width / innerWidth, scaleY = img.height / innerHeight;
+  const sx = Math.round(rect.x * scaleX), sy = Math.round(rect.y * scaleY);
+  const sw = Math.max(1, Math.round(rect.w * scaleX)), sh = Math.max(1, Math.round(rect.h * scaleY));
+  const out = document.createElement('canvas');
+  out.width = sw; out.height = sh;
+  out.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+  return out.toDataURL('image/png');
+}
+// 裁剪时先把工具栏/浮层/选区框隐藏，避免被截进图片；截完恢复
+async function withCleanCanvas(fn) {
+  const wasFixed = cropFixed;
+  bar.style.visibility = 'hidden';
+  cropBar.classList.add('hidden');
+  const tipEl = document.getElementById('tip');
+  const tipVis = tipEl.style.visibility; tipEl.style.visibility = 'hidden';
+  restorePreview();   // 去掉选区框，只留标注内容
+  await new Promise(r => setTimeout(r, 80));
+  try { return await fn(); }
+  finally {
+    if (wasFixed && cropRect) { drawCropRect(cropRect); cropBar.classList.remove('hidden'); }
+    bar.style.visibility = '';
+    tipEl.style.visibility = tipVis;
+  }
+}
+async function copyCrop() {
+  if (!cropRect) return;
+  const rect = { ...cropRect };
+  try {
+    await withCleanCanvas(async () => {
+      const dataUrl = await captureCropped(rect);
+      const r = await window.api.copyImage(dataUrl);
+      if (r.error) throw new Error(r.error);
+    });
+    toast('已复制选区图片到剪贴板（可直接粘贴）');
+  } catch (e) { toast('复制失败: ' + e.message); }
+}
+async function saveCrop() {
+  if (!cropRect) return;
+  const rect = { ...cropRect };
+  try {
+    let saved;
+    await withCleanCanvas(async () => {
+      const dataUrl = await captureCropped(rect);
+      saved = await window.api.saveImage(dataUrl);
+    });
+    if (saved.error) return toast('保存失败: ' + saved.error);
+    toast('已保存: ' + saved.file);
+  } catch (e) { toast('保存失败: ' + e.message); }
+}
+// 一键复制整个屏幕（含标注）
+async function copyFull() {
+  try {
+    bar.style.visibility = 'hidden';
+    const tipEl = document.getElementById('tip');
+    const tipVis = tipEl.style.visibility; tipEl.style.visibility = 'hidden';
+    await new Promise(r => setTimeout(r, 80));
+    let r;
+    try { r = await window.api.copyImage((await window.api.capture()).dataUrl); }
+    finally { bar.style.visibility = ''; tipEl.style.visibility = tipVis; }
+    if (r && r.error) throw new Error(r.error);
+    toast('已复制整个屏幕到剪贴板');
+  } catch (e) { toast('复制失败: ' + e.message); }
+}
+document.getElementById('crop-copy').onclick = e => { e.stopPropagation(); copyCrop(); };
+document.getElementById('crop-save').onclick = e => { e.stopPropagation(); saveCrop(); };
+document.getElementById('crop-cancel').onclick = e => { e.stopPropagation(); clearCrop(); };
+document.getElementById('btn-copy').onclick = () => copyFull();
 
 // ---- 文字 ----
 const ti = document.getElementById('text-input');
@@ -305,11 +448,15 @@ function commitText() {
 // ---- 快捷键 ----
 window.addEventListener('keydown', e => {
   if (tiActive) return;   // 文字输入中：所有快捷键让位给输入框
-  if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
-  else if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); saveShot(); }
+  const k = e.key.toLowerCase();
+  if (e.ctrlKey && k === 'z') { e.preventDefault(); undo(); }
+  else if (e.ctrlKey && k === 's') { e.preventDefault(); saveShot(); }
+  else if (e.ctrlKey && k === 'c') { e.preventDefault(); if (cropFixed && cropRect) copyCrop(); else copyFull(); }
+  else if (e.key === 'Enter' && cropFixed && cropRect) { e.preventDefault(); copyCrop(); }
   else if (e.key === 'Escape') {
     e.preventDefault();
-    if (!popTool.classList.contains('hidden') || !popColor.classList.contains('hidden')) closePops();
+    if (cropFixed) clearCrop();
+    else if (!popTool.classList.contains('hidden') || !popColor.classList.contains('hidden')) closePops();
     else exitAnnotate();
   }
   else if (e.key === 'Delete') { e.preventDefault(); clearAll(); }
@@ -323,6 +470,7 @@ window.addEventListener('keydown', e => {
   else if (!e.ctrlKey && e.key.toLowerCase() === 'r') setTool('rect');
   else if (!e.ctrlKey && e.key.toLowerCase() === 'o') setTool('ellipse');
   else if (!e.ctrlKey && e.key.toLowerCase() === 't') setTool('text');
-  else if (!e.ctrlKey && e.key.toLowerCase() === 'e') setTool('eraser');
+  else if (!e.ctrlKey && k === 'e') setTool('eraser');
+  else if (!e.ctrlKey && k === 'c') setTool('crop');
 });
 setTimeout(() => document.getElementById('tip').classList.add('fade'), 6000);

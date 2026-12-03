@@ -3083,6 +3083,45 @@ ipcMain.handle('annotate-save', async () => {
   } catch (e) { return { error: e.message }; }
 });
 
+// 屏幕标注：截取当前屏幕（含标注内容）返回 PNG dataURL，供渲染层裁剪
+ipcMain.handle('annotate-capture', async () => {
+  try {
+    const disp = screen.getPrimaryDisplay();
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: {
+        width: Math.round(disp.bounds.width * disp.scaleFactor),
+        height: Math.round(disp.bounds.height * disp.scaleFactor)
+      }
+    });
+    if (!sources.length) throw new Error('屏幕捕获失败');
+    return { ok: true, dataUrl: 'data:image/png;base64,' + sources[0].thumbnail.toPNG().toString('base64') };
+  } catch (e) { return { error: e.message }; }
+});
+// 屏幕标注：把 PNG dataURL 保存为图片文件（裁剪选区用）
+ipcMain.handle('annotate-save-image', (event, dataUrl) => {
+  try {
+    const b64 = String(dataUrl || '').replace(/^data:image\/png;base64,/, '');
+    const buf = Buffer.from(b64, 'base64');
+    const dir = path.join(app.getPath('desktop'), 'GeekHub标注');
+    fs.mkdirSync(dir, { recursive: true });
+    const ts = new Date(), pad = n => String(n).padStart(2, '0');
+    const file = path.join(dir, `裁剪_${ts.getFullYear()}${pad(ts.getMonth() + 1)}${pad(ts.getDate())}_${pad(ts.getHours())}${pad(ts.getMinutes())}${pad(ts.getSeconds())}.png`);
+    fs.writeFileSync(file, buf);
+    return { ok: true, file };
+  } catch (e) { return { error: e.message }; }
+});
+// 屏幕标注：把 PNG 图片写入剪贴板
+ipcMain.handle('annotate-copy-image', (event, dataUrl) => {
+  try {
+    const b64 = String(dataUrl || '').replace(/^data:image\/png;base64,/, '');
+    const img = nativeImage.createFromBuffer(Buffer.from(b64, 'base64'));
+    if (img.isEmpty()) throw new Error('图片数据无效');
+    clipboard.writeImage(img);
+    return { ok: true };
+  } catch (e) { return { error: e.message }; }
+});
+
 ipcMain.handle('clip-list', () => clipboardHistory);
 ipcMain.handle('clip-copy', (event, text) => { clipboard.writeText(text); return { ok: true }; });
 ipcMain.handle('clip-clear', () => { clipboardHistory = []; saveClipboardHistory(); return { ok: true }; });

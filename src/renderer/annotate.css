@@ -74,3 +74,18 @@ html, body { margin:0; padding:0; width:100vw; height:100vh; overflow:hidden; ba
   background:rgba(28,30,34,.92); color:#fff; font-size:13px;
   padding:7px 16px; border-radius:10px; z-index:22; pointer-events:none;
 }
+
+/* 裁剪选区操作浮层：跟随选区右上角，禁用 transform（透明窗口 transform 会错位命中） */
+#crop-bar {
+  position:fixed; z-index:21; display:flex; align-items:center; gap:3px;
+  padding:4px 6px; background:rgba(28,30,34,.95); border:1px solid rgba(255,255,255,.16);
+  border-radius:9px; box-shadow:0 4px 18px rgba(0,0,0,.5); user-select:none; white-space:nowrap;
+}
+#crop-bar #crop-size { color:#bcd7ff; font-size:11px; padding:0 5px; }
+#crop-bar button {
+  height:26px; padding:0 8px; border:none; border-radius:6px; background:transparent;
+  color:#e8e8e8; font-size:12px; cursor:pointer; font-family:inherit;
+}
+#crop-bar button:hover { background:rgba(10,132,255,.42); }
+#crop-bar #crop-copy { background:rgba(10,132,255,.6); }
+#crop-bar #crop-cancel { color:#ff8d88; }
