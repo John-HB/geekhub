@@ -1076,7 +1076,8 @@ $upd('btn-upd-check').onclick = async () => {
   $upd('upd-tip').textContent = '正在连接 GitHub…';
   const r = await window.api.updaterCheck();
   b.textContent = '检查更新'; b.disabled = false;
-  if (r.error) { $upd('upd-tip').textContent = '检查失败：' + r.error; return; }
+  if (r.checkError) { $upd('upd-tip').textContent = '网络不稳定，暂时无法连接 GitHub（稍后重试即可，不影响使用）。'; return; }
+  if (r.error) { $upd('upd-tip').textContent = '检查失败：' + r.error + '（稍后重试即可，不影响使用）'; return; }
   if (r.hasUpdate) {
     _updLatest = r.latest;
     $upd('upd-tip').textContent = `发现新版本 v${r.version || '?'}（当前 v${r.currentVersion || '1.0.1'}），${r.changed}/${r.total} 个文件有变化，只需下载这几个。模型与已装工具不受影响。`;

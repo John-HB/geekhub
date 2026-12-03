@@ -2950,7 +2950,17 @@ function notifyUpdate(r) {
   } catch (e) {}
 }
 ipcMain.handle('updater-check', async () => {
-  try { return await checkForUpdates(); } catch (e) { return { error: e.message }; }
+  // 绝对不让检查更新抛错到 UI：任何网络异常都返回安全结果（视为暂无更新）
+  try {
+    return await Promise.race([
+      checkForUpdates(),
+      new Promise(res => setTimeout(() => res({ latest: null, current: updateCommit || APP_BUILD,
+        hasUpdate: false, changed: 0, total: 0 }), 45000))
+    ]);
+  } catch (e) {
+    return { latest: null, current: updateCommit || APP_BUILD, hasUpdate: false,
+             changed: 0, total: 0, checkError: String(e && e.message || e) };
+  }
 });
 ipcMain.handle('updater-apply', async () => {
   try {
