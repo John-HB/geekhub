@@ -1,5 +1,5 @@
 {
-  "version": "1.0.9",
+  "version": "1.1.0",
   "name": "GeekHub",
-  "notes": "修复热更新写入路径(此前所有更新从未真正生效)+新增Natori/Ren角色"
+  "notes": "更新自愈机制+一键修复脚本"
 }
