@@ -497,16 +497,30 @@ document.getElementById('btn-pass').onclick = async () => {
   passMode = !passMode;
   await window.api.passthrough(passMode);
   if (!passMode) hovering = false;
+  // 穿透时隐藏画板十字光标（否则鼠标移动会频闪十字）；恢复时按当前工具还原
+  cv.style.cursor = passMode ? 'none' : (tool === 'select' ? 'default' : 'crosshair');
   document.getElementById('btn-pass').textContent = passMode ? '🖱️' : '🖐️';
   document.getElementById('btn-pass').classList.toggle('active', passMode);
   toast(passMode ? '已穿透：鼠标还给桌面；把鼠标移回工具栏即可点击恢复' : '已恢复画板交互');
 };
-let hovering = false;
+// 穿透模式：鼠标移到工具栏/浮层上才临时恢复鼠标事件（可点按钮）
+// 加缓冲判定 + 时间防抖，避免边缘反复横跳频繁调用 setIgnoreMouseEvents 导致频闪
+let hovering = false, _hoverLock = 0;
 document.addEventListener('mousemove', e => {
   if (!passMode) return;
-  const over = !!(e.target.closest('#toolbar') || e.target.closest('.pop'));
+  // 用坐标判定（穿透时 e.target 恒为窗口/画板，靠 target 判断不可靠）
+  const inBar = (() => {
+    const r = bar.getBoundingClientRect();
+    return e.clientX >= r.left - 6 && e.clientX <= r.right + 6 && e.clientY >= r.top - 6 && e.clientY <= r.bottom + 6;
+  })();
+  const inPop = !!(e.target.closest && e.target.closest('.pop:not(.hidden)'));
+  const over = inBar || inPop;
   if (over === hovering) return;
+  const now = Date.now();
+  if (now - _hoverLock < 180) return;   // 180ms 内不重复切换，抑制边缘抖动
+  _hoverLock = now;
   hovering = over;
+  cv.style.cursor = (!passMode || over) ? (tool === 'select' ? 'default' : 'crosshair') : 'none';
   try { window.api.hover(!over); } catch (err) {}
 });
 async function exitAnnotate() {

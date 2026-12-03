@@ -3064,8 +3064,12 @@ ipcMain.handle('annotate-passthrough', (event, on) => {
   return { ok: true };
 });
 // 穿透模式下：鼠标移到工具条上时临时恢复窗口鼠标事件（让用户仍能点按钮切回/退出）
+// on=true 表示"恢复接收鼠标"，此时 ignoreMouseEvents=false，不需要 forward
 ipcMain.handle('annotate-hover', (event, on) => {
-  if (annotateWin && !annotateWin.isDestroyed()) annotateWin.setIgnoreMouseEvents(!!on, { forward: true });
+  if (annotateWin && !annotateWin.isDestroyed()) {
+    if (on) annotateWin.setIgnoreMouseEvents(false);
+    else annotateWin.setIgnoreMouseEvents(true, { forward: true });
+  }
   return { ok: true };
 });
 // 保存：desktopCapturer 截当前屏幕（含标注内容）→ 桌面/GeekHub标注/标注_时间.png
