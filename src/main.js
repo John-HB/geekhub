@@ -2888,7 +2888,8 @@ async function remoteVersionGet() {
   return null;
 }
 async function checkForUpdates() {
-  const latest = await latestCommitSha();
+  // commit sha 只是辅助信息，失败（403/超时/限流）不能让整个检查挂掉
+  const latest = await latestCommitSha().catch(() => null);
   const cur = updateCommit || APP_BUILD;
   // 不再只信 commit 标记：始终比对本地文件 sha，标记错误/写盘失败时能自愈
   let changed = 0, total = 0;
@@ -2898,7 +2899,7 @@ async function checkForUpdates() {
     total = files.length;
     changed = diffRemoteFiles(files).length;
   } catch (e) {}
-  const rv = await remoteVersionGet();
+  const rv = await remoteVersionGet().catch(() => null);
   if (rv) remoteVersion = rv;
   const currentVersion = updateCommit ? remoteVersion : APP_VERSION;
   // 文件有差异就算有更新（即使 commit 标记显示已是最新）
