@@ -2,6 +2,10 @@
 
 记录 GeekHub 的每次功能修改。软件内「设置 → 软件更新」可增量拉取代码更新；Releases 页提供基础包与在线安装器。
 
+## v1.1.2（5e2f7e8）— 选择桌宠空白
+
+- **「选择桌宠」窗口全空的真正根因**：新版 `picker.js` 调用 `window.pickerApi.thumbPath()`，preload 也暴露了它，但**主进程从未注册 `thumb-path` IPC**——调用直接抛错，`load()` 中断，整页只剩标题。已补上该 IPC，并给 picker.js 加错误兜底（以后任何异常都会显示错误信息而不是空白）
+
 ## v1.1.1（14ece04）— 网络根因修复
 
 - **"检查更新永远显示已是旧版"的真正根因**：Node 的 `https` 模块不走 Windows 系统代理，在国内网络下 `api.github.com`/`raw.githubusercontent.com` 全部超时——软件拿不到最新 commit、拿不到文件列表，只能显示缓存的旧版本号，更新日志也从缓存 CDN 读到空/旧内容。改用 **Electron `net` 模块**（自动跟随系统代理），并把 version.json / CHANGELOG 改走 **GitHub API contents**（无缓存）
