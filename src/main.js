@@ -184,12 +184,14 @@ let pickerWindow = null;
 let changelogWindow = null;
 let _changelogCache = null, _changelogTs = 0;
 function changelogGet() {
-  if (_changelogCache && Date.now() - _changelogTs < 600000) return Promise.resolve(_changelogCache);
-  // 只走 jsDelivr CDN（国内稳定），带时间戳破缓存；绝不碰 api.github.com
-  const rawLog = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/CHANGELOG.md`;
+  // 缓存降到1分钟：日志频繁更新，缓存太久会看不到新版本记录
+  if (_changelogCache && Date.now() - _changelogTs < 60000) return Promise.resolve(_changelogCache);
+  // 分支引用(@master)被代理/CDN缓存锁死，用固定commit地址读最新（不可缓存）
+  const commitLog = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_COMMIT}/CHANGELOG.md`;
   const tryGet = (u) => httpsGet(u, 30000).then(b => b.toString('utf-8')).catch(() => null);
-  tryGet(`https://cdn.gh-proxy.com/` + rawLog + '?t=' + Date.now())
-    .then(t => (t && t.includes('#')) ? t : tryGet(`https://gh-proxy.com/` + rawLog + '?t=' + Date.now()))
+  tryGet(commitLog)
+    .then(t => (t && t.includes('#')) ? t : tryGet(`https://cdn.gh-proxy.com/` + commitLog))
+    .then(t => (t && t.includes('#')) ? t : tryGet(`https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/CHANGELOG.md?t=` + Date.now()))
     .then(t => (t && t.includes('#')) ? t : tryGet(`https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/CHANGELOG.md?t=` + Date.now()))
     .then(text => {
       if (text && text.includes('#')) { _changelogCache = text; _changelogTs = Date.now(); return text; }
@@ -1164,6 +1166,9 @@ function httpsGet(target, timeout) {
 }
 // ===== 自有精选模型库（公开仓库 John-HB/geekhub 的 models/ 分区） =====
 const HUB_OWNER = 'John-HB', HUB_REPO = 'geekhub', HUB_BRANCH = 'master';
+// 固定 commit：分支引用(raw@master/CDN@master)会被代理缓存锁死旧内容，
+// 固定 commit 地址不可缓存，CHANGELOG 等频繁变化的文件用它读最新
+const HUB_COMMIT = '538f17b938115eabb3b4e4b3ce0306647064e973';
 // 三通道取文件：raw → jsDelivr CDN → GitHub API blob(按 sha)，任一成功即可
 // （api.github.com 匿名限流 60 次/小时，仅作最后兜底；列表/下载主力走 raw 与 CDN）
 async function hubFetchBlob(owner, repo, branch, filePath, sha) {
