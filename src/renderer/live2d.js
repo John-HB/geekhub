@@ -140,16 +140,29 @@
       return { x: minX, y: minY, w: maxX - minX, h: maxY - minY, cw, ch };
     };
     const raf = async (n) => { for (let i = 0; i < n; i++) await new Promise(r => requestAnimationFrame(r)); };
-    // 稳定扫描：多试几帧，避免模型动画某帧全透明导致 contentBounds 返回 null
+    // 多帧扫描取「并集」：Live2D 有呼吸/肢体动画，单帧边界偏小，
+    // 取几帧里最左/最右/最上/最下的并集，保证动画摆动时脚/手也不会伸出窗口被裁。
     async function stableBounds() {
-      for (let k = 0; k < 8; k++) {
+      let union = null, got = 0;
+      for (let k = 0; k < 10; k++) {
         const r = contentBounds();
-        if (r) return r;
+        if (r) {
+          got++;
+          if (!union) union = { ...r };
+          else {
+            union.x = Math.min(union.x, r.x);
+            union.y = Math.min(union.y, r.y);
+            union.w = Math.max(union.x + union.w, r.x + r.w) - union.x;
+            union.h = Math.max(union.y + union.h, r.y + r.h) - union.y;
+            union.cw = r.cw; union.ch = r.ch;
+          }
+          if (got >= 6) break;
+        }
         await raf(2);
       }
-      return null;
+      return union;
     }
-    // 阶段2 精调：让真实内容（不含透明边距）填满窗口的 94%×92%，且完整不裁剪
+    // 阶段2 精调：让真实内容（不含透明边距）适配窗口，且留出动画余量不裁剪手脚
     // 关键：模型刚加载时要等 PIXI 真正渲染出内容再扫描，否则 extract 全透明 → null
     let b = null;
     for (let wait = 0; wait < 40 && !b; wait++) {
@@ -160,7 +173,8 @@
       // 内容占「模型显示尺寸」的比例 → 内容当前实际显示像素 = 模型显示尺寸 × 比例
       const contW = model.width * (b.w / b.cw);
       const contH = model.height * (b.h / b.ch);
-      const rs = Math.min(W * 0.94 / contW, H * 0.92 / contH);
+      // 只占窗口 80%：给呼吸/摆手/迈腿动画留足余量，避免脚被窗口边缘裁掉
+      const rs = Math.min(W * 0.84 / contW, H * 0.80 / contH);
       if (rs > 0 && isFinite(rs)) {
         model.scale.set(model.scale.x * rs);
         await raf(4);
@@ -172,7 +186,7 @@
           const contentCX = gb.x + (b2.x + b2.w / 2) * (gb.width / b2.cw);
           const contentCY = gb.y + (b2.y + b2.h / 2) * (gb.height / b2.ch);
           model.x += W / 2 - contentCX;             // 内容中心对准窗口水平中心
-          model.y += H * 0.52 - contentCY;          // 内容中心落在窗口 52% 高度
+          model.y += H * 0.5 - contentCY;           // 内容中心对准窗口正中（不再偏下）
         }
       }
     }
