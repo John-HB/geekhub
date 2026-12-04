@@ -1168,7 +1168,7 @@ function httpsGet(target, timeout) {
 const HUB_OWNER = 'John-HB', HUB_REPO = 'geekhub', HUB_BRANCH = 'master';
 // 固定 commit：分支引用(raw@master/CDN@master)会被代理缓存锁死旧内容，
 // 固定 commit 地址不可缓存，CHANGELOG 等频繁变化的文件用它读最新
-const HUB_COMMIT = '6a1ee81e5c8f1d856460a3b4714f785ff57bb679';
+const HUB_COMMIT = '93ee901cbe9bab793b58edad2e55c3e06be896e8';
 // 三通道取文件：raw → jsDelivr CDN → GitHub API blob(按 sha)，任一成功即可
 // （api.github.com 匿名限流 60 次/小时，仅作最后兜底；列表/下载主力走 raw 与 CDN）
 async function hubFetchBlob(owner, repo, branch, filePath, sha) {
