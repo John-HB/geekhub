@@ -83,19 +83,8 @@
     } catch (e) {}
     app.ticker.maxFPS = fpsCap;
     try { window.ballApi.onFps((v) => { if (v) app.ticker.maxFPS = v; }); } catch (e) {}
-    // 自适应渲染倍率：帧时间超标时自动降低内部分辨率（画面轻微降采样），
-    // 目标是「帧率不掉」，同时把 GPU 压力压下来；有余量时自动恢复 1.0
-    let qScale = 1, qAcc = 0, qCnt = 0;
-    const setQ = (q) => { try { app.renderer.resolution = q; app.renderer.resize(W, H); } catch (e) {} };
-    app.ticker.add(() => {
-      qAcc += app.ticker.deltaMS; qCnt++;
-      if (qCnt >= 25) {
-        const avg = qAcc / qCnt; qAcc = 0; qCnt = 0;
-        if (isDragging) return;                       // 拖动中不自动调节，由拖动逻辑接管
-        if (avg > 13.5 && qScale > 0.62) { qScale = Math.max(0.62, qScale - 0.12); setQ(qScale); }
-        else if (avg < 10.5 && qScale < 1) { qScale = Math.min(1, qScale + 0.08); setQ(qScale); }
-      }
-    });
+    // 渲染分辨率固定 1：自动降 resolution 会让 renderer 内部像素变小、
+    // 与模型坐标空间错位，导致大模型下半身被裁（只剩半拉）。帧率由 maxFPS 控制。
     stageEl.appendChild(app.view);
     window.__pixiApp = app;   // 便于诊断当前帧率/渲染倍率
 
@@ -114,41 +103,22 @@
       autoUpdate: true
     });
     app.stage.addChild(model);
-    // 适配窗口（两阶段，C2/C4 通用）：
-    // 阶段1 粗缩放——按模型声明尺寸压进窗口，保证内容完整渲染不被窗口裁剪
+    // 适配窗口：只用 PIXI 的模型显示框等比缩放 + 居中。
+    // 不再用 extract 像素扫描——它的 canvas 尺寸与窗口 W/H 不一致，
+    // getImageData(0,0,W,H) 扫描错位，把模型放大溢出窗口（大尺寸切腿、中等正常）。
     model.anchor.set(0, 0);
-    model.scale.set(Math.min(W / model.width, H / model.height) * 0.98);
     model.x = 0; model.y = 0;
-
-    const contentBounds = () => {
-      const cv = app.renderer.plugins.extract.canvas(app.stage);   // 渲染结果转 2D canvas
-      const ctx = cv.getContext('2d');
-      const data = ctx.getImageData(0, 0, W, H).data;
-      let minX = W, maxX = -1, minY = H, maxY = -1;
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-        if (data[(y * W + x) * 4 + 3] > 8) {
-          if (x < minX) minX = x; if (x > maxX) maxX = x;
-          if (y < minY) minY = y; if (y > maxY) maxY = y;
-        }
-      }
-      if (maxX <= minX || maxY <= minY) return null;
-      return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
-    };
-    // 阶段2 精调——按真实内容包围盒缩放并居中
-    for (let i = 0; i < 4; i++) await new Promise(r => requestAnimationFrame(r));
-    let b = contentBounds();
-    if (b) {
-      const rs = Math.min(W * 0.94 / b.w, H * 0.92 / b.h);
-      if (rs > 0 && isFinite(rs)) {
-        model.scale.set(model.scale.x * rs);
-        for (let i = 0; i < 4; i++) await new Promise(r => requestAnimationFrame(r));
-        b = contentBounds();
-        if (b) {
-          model.x += (W - b.w) / 2 - b.x;          // 内容水平居中
-          model.y += (H * 0.52 - b.h / 2) - b.y;   // 内容中心落在窗口 52% 高度
-        }
-      }
-    }
+    await new Promise(r => requestAnimationFrame(r));
+    // 用模型「原始固定尺寸」算缩放（model.width 会随 renderer 变，不能用来算）。
+    // 缩放到窗口 88%，留 12% 余量给动画，脚不出界。
+    const im = model.internalModel || {};
+    const origW = im.originalWidth || model.width, origH = im.originalHeight || model.height;
+    const fit = Math.min(W * 0.88 / origW, H * 0.88 / origH);
+    if (fit > 0 && isFinite(fit)) model.scale.set(fit);
+    await new Promise(r => requestAnimationFrame(r));
+    const gb = model.getBounds();
+    model.x += W / 2 - (gb.x + gb.width / 2);    // 水平居中
+    model.y += H / 2 - (gb.y + gb.height / 2);   // 垂直居中
 
     document.getElementById('loading').remove();
 
@@ -409,7 +379,7 @@
       moved = true;
       // 确认是在拖（不是点击）后才切轻量渲染：拖动跟手；纯点击全程保持原生清晰度
       isDragging = true;
-      try { if (app) { app.renderer.resolution = 0.6; app.renderer.resize(W, H); } } catch (err) {}
+      // 拖动时不再降分辨率（会裁掉模型）
       playExp('surprised', 1500);
       // 拖拽台词也走主进程情境库，不再用那 4 条固定台词
       window.ballApi.getLine('drag').then(t => say(t || pick(LINES.idle), 1500)).catch(() => {});
@@ -423,7 +393,7 @@
     isDragging = false;
     // 只有真的降过分辨率（拖动过）才需要恢复；纯点击不重绘，完全不闪
     if (wasDragging) {
-      try { if (app) { app.renderer.resolution = 1; app.renderer.resize(W, H); app.render(); } } catch (err) {}
+      try { if (app) app.render(); } catch (err) {}
     }
     document.body.classList.remove('dragging');
     window.ballApi.release();

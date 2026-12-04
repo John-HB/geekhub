@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head><meta charset="UTF-8"><style>
-  html,body{margin:0;padding:0;width:240px;height:340px;background:transparent;overflow:hidden}
+  html,body{margin:0;padding:0;width:100vw;height:100vh;background:transparent;overflow:hidden}
   body{cursor:grab;user-select:none}
   body.dragging{cursor:grabbing}
   canvas{display:block}
-  #stage{width:240px;height:340px;transform-origin:50% 100%}
+  #stage{width:100vw;height:100vh;transform-origin:50% 100%}
   #stage.fly{animation:spin .55s linear infinite}
   @keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
   #stage.squash{animation:squash .34s ease-out}
