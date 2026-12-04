@@ -1964,7 +1964,12 @@ function showBall(atBottomRight = false) {
   createBall();
   if (atBottomRight) {
     const area = screen.getPrimaryDisplay().workAreaSize;
-    ballWindow.setPosition(Math.max(0, area.width - 120), Math.max(0, area.height - 120));
+    const d = ballDims();              // 用窗口真实尺寸，不能用固定120（窗口大部分会跑到屏幕外）
+    const margin = 8;
+    ballWindow.setPosition(
+      Math.max(0, area.width - d.w - margin),
+      Math.max(0, area.height - d.h - margin)
+    );
   }
   ballWindow.show();
   ballWindow.setAlwaysOnTop(true);

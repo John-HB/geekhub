@@ -11,13 +11,13 @@
   #stage.squash{animation:squash .34s ease-out}
   @keyframes squash{0%{transform:scale(1.18,.82)}45%{transform:scale(.9,1.1)}100%{transform:scale(1,1)}}
   #bubble{
-    position:absolute;top:2px;right:0;max-width:180px;padding:6px 10px;
+    position:absolute;top:6px;left:50%;transform:translateX(-50%);max-width:180px;padding:6px 10px;
     background:#fff;color:#4a3b33;border:2px solid #e8b4c4;border-radius:10px;
     font-size:11px;line-height:1.45;font-family:"Microsoft YaHei UI";
-    opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;
+    opacity:0;pointer-events:none;transition:opacity .18s,top .18s;
     box-shadow:0 3px 10px rgba(0,0,0,.25);z-index:10;
   }
-  #bubble.show{opacity:1;transform:translateY(5px)}
+  #bubble.show{opacity:1;top:10px}
   .particle{position:fixed;font-size:14px;pointer-events:none;animation:pop .85s ease-out forwards}
   @keyframes pop{0%{opacity:1;transform:translate(0,0) scale(.6)}100%{opacity:0;transform:translate(var(--px),var(--py)) scale(1.4)}}
   #loading{position:absolute;left:0;right:0;top:45%;text-align:center;color:#c9d4e6;font-family:"Microsoft YaHei UI";font-size:12px}
