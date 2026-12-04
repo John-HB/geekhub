@@ -1168,7 +1168,7 @@ function httpsGet(target, timeout) {
 const HUB_OWNER = 'John-HB', HUB_REPO = 'geekhub', HUB_BRANCH = 'master';
 // 固定 commit：分支引用(raw@master/CDN@master)会被代理缓存锁死旧内容，
 // 固定 commit 地址不可缓存，CHANGELOG 等频繁变化的文件用它读最新
-const HUB_COMMIT = '538f17b938115eabb3b4e4b3ce0306647064e973';
+const HUB_COMMIT = '6a1ee81e5c8f1d856460a3b4714f785ff57bb679';
 // 三通道取文件：raw → jsDelivr CDN → GitHub API blob(按 sha)，任一成功即可
 // （api.github.com 匿名限流 60 次/小时，仅作最后兜底；列表/下载主力走 raw 与 CDN）
 async function hubFetchBlob(owner, repo, branch, filePath, sha) {
@@ -2895,10 +2895,12 @@ function diffRemoteFiles(files) {
 // 版本号检查：只走 jsDelivr CDN（国内稳定可达），不碰 api.github.com（常被墙/限流403）
 // 用带时间戳的 URL 破 CDN 缓存；失败返回 null，绝不抛错
 async function remoteVersionGet() {
+  // 优先用固定 commit 地址（不可缓存、读到最新），分支地址被代理/CDN 缓存锁死会一直报旧版本
+  const commitV = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_COMMIT}/version.json`;
   const rawV = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/version.json`;
   for (const u of [
-    `https://cdn.gh-proxy.com/` + rawV + '?t=' + Date.now(),
-    `https://gh-proxy.com/` + rawV + '?t=' + Date.now(),
+    commitV,
+    `https://cdn.gh-proxy.com/` + commitV,
     rawV + '?t=' + Date.now(),
     `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@master/version.json?x=` + Math.random()
   ]) {
