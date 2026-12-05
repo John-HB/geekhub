@@ -62,6 +62,7 @@ contextBridge.exposeInMainWorld('api', {
   clipWatchGet: () => ipcRenderer.invoke('clip-watch-get'),
   clipWatchSet: (on) => ipcRenderer.invoke('clip-watch-set', on),
   noteOpen: () => ipcRenderer.invoke('note-open'),
+  mdviewOpen: () => ipcRenderer.invoke('mdview-open'),
   petState: () => ipcRenderer.invoke('pet-state'),
   petInteract: (kind, arg) => ipcRenderer.invoke('pet-interact', kind, arg),
   petFoods: () => ipcRenderer.invoke('pet-foods'),

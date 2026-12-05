@@ -51,6 +51,7 @@ const CLIP_FILE = path.join(app.getPath('userData'), 'clipboard-history.json');
 let clipboardWatchEnabled = false;  // 隐私优先：默认不记录剪贴板（用户可在设置页开启）
 let noteWindow = null;              // 便签窗口
 let noteText = '';                  // 便签内容
+let mdWindow = null;                // Markdown 预览窗口
 let dailyData = { lastCheckin: '', streak: 0, tasks: {}, taskDate: '' };  // 签到与每日任务
 // 经济系统：金币 / 背包 / 体力 / 打工
 let coins = 100;                    // 金币
@@ -3403,6 +3404,19 @@ function openNoteWindow() {
 }
 
 ipcMain.handle('note-open', () => { openNoteWindow(); return { ok: true }; });
+
+// Markdown 预览器：独立窗口，marked + mermaid 离线渲染（随工具分发）
+function openMdWindow() {
+  if (mdWindow && !mdWindow.isDestroyed()) { mdWindow.show(); mdWindow.focus(); return; }
+  mdWindow = new BrowserWindow({
+    width: 1180, height: 760, title: 'Markdown 预览器',
+    backgroundColor: '#ffffff', resizable: true,
+    webPreferences: { contextIsolation: true, nodeIntegration: false }
+  });
+  mdWindow.loadFile(path.join(RES, 'mdview.html'));
+  mdWindow.on('closed', () => { mdWindow = null; });
+}
+ipcMain.handle('mdview-open', () => { openMdWindow(); return { ok: true }; });
 ipcMain.handle('note-load', () => noteText);
 ipcMain.on('note-close', () => { if (noteWindow && !noteWindow.isDestroyed()) noteWindow.hide(); });
 ipcMain.on('note-drag', (event, dx, dy) => {

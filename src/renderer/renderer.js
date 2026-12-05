@@ -928,6 +928,7 @@ async function refreshClipboard() {
 }
 $('#clip-clear').onclick = async () => { await window.api.clipClear(); refreshClipboard(); toast('已清空剪贴板历史'); };
 $('#note-open').onclick = () => window.api.noteOpen();
+$('#mdview-open').onclick = () => window.api.mdviewOpen();
 
 let _monitorTimer = null;
 function fmtUptime(sec) {

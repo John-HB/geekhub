@@ -1,6 +1,6 @@
 {
-  "version": "1.1.9",
+  "version": "1.1.10",
   "name": "GeekHub",
-  "notes": "界面文案统一：桌宠→助手（更新机制未改动）",
+  "notes": "新增Markdown富文本预览器(支持mermaid流程图)",
   "commit": "b891fbf"
 }
