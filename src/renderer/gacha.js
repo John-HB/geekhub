@@ -32,7 +32,7 @@
         '<div class="meta"><div class="n">' + r.display + '</div>' +
         '<div class="d">' + (r.first ? '经验 +' + r.exp : '碎片 +' + r.shards) + '</div></div>';
       el.onclick = () => window.gachaApi.setModel(r.name);
-      el.title = '点击设为桌宠';
+      el.title = '点击设为助手';
       resultEl.appendChild(el);
       setTimeout(() => { el.style.opacity = '1'; el.style.transform = 'none'; }, i * 55);
       window.gachaApi.thumbPath(r.name).then(p => {
