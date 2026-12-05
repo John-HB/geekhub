@@ -1,6 +1,6 @@
 {
-  "version": "1.1.10",
+  "version": "1.1.11",
   "name": "GeekHub",
-  "notes": "新增Markdown富文本预览器(支持mermaid流程图)",
+  "notes": "修复更新死锁：版本检查改读分支最新版本",
   "commit": "b891fbf"
 }

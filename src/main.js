@@ -2901,14 +2901,19 @@ function diffRemoteFiles(files) {
 // 版本号检查：只走 jsDelivr CDN（国内稳定可达），不碰 api.github.com（常被墙/限流403）
 // 用带时间戳的 URL 破 CDN 缓存；失败返回 null，绝不抛错
 async function remoteVersionGet() {
-  // 优先用固定 commit 地址（不可缓存、读到最新），分支地址被代理/CDN 缓存锁死会一直报旧版本
-  const commitV = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_COMMIT}/version.json`;
+  // 【关键】版本检查必须读「分支最新」version.json，绝不能用写死的 HUB_COMMIT：
+  // HUB_COMMIT 写在客户端代码里，旧客户端的 commit 指向旧版本 → 永远读旧版本号 →
+  // 检测不到新版本，只能靠重装 setup 更新代码（死锁）。
+  // raw.githubusercontent.com 的分支地址带时间戳可破缓存、且始终返回分支最新版本。
   const rawV = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/version.json`;
+  const rawMain = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/main/version.json`;
+  const commitV = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_COMMIT}/version.json`;
   for (const u of [
-    commitV,
-    `https://cdn.gh-proxy.com/` + commitV,
-    rawV + '?t=' + Date.now(),
-    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@master/version.json?x=` + Math.random()
+    rawV + '?t=' + Date.now(),          // 优先：分支最新（动态，永远读到最新版本）
+    rawMain + '?t=' + Date.now(),       // 兜底：main 分支
+    commitV,                             // 兜底：固定 commit（旧逻辑，可能读到旧版）
+    `https://cdn.gh-proxy.com/` + rawV,  // 兜底：代理
+    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@master/version.json?x=` + Math.random() // 最后：CDN（缓存严重）
   ]) {
     try {
       const j = JSON.parse((await httpsGet(u, 25000)).toString('utf-8'));
