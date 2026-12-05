@@ -86,7 +86,7 @@
     renderGrid();
     if (!allModels.length) {
       grid.innerHTML = '<div style="padding:40px;color:#9d9d9d;line-height:2">' +
-        '<h3 style="color:#e8e8e8">没有找到已安装的桌宠模型</h3>' +
+        '<h3 style="color:#e8e8e8">没有找到已安装的助手模型</h3>' +
         '请到「模型市场 → GeekHub 精选库」下载角色，下载后会自动出现在这里。</div>';
     }
     } catch (err) {

@@ -255,7 +255,7 @@ body {
 .tn-icon { font-size:17px; }
 .page-hidden { display:none !important; }
 
-/* ===== 桌宠系统页 ===== */
+/* ===== 助手系统页 ===== */
 .pet-page { padding:22px 28px; overflow-y:auto; }
 .pet-section { max-width:900px; }
 .growth-card {
@@ -343,7 +343,7 @@ body {
 .realm-step.current .realm-nm { color:var(--rc); font-weight:700; }
 @keyframes realmPulse { 0%,100%{transform:scale(1)} 50%{transform:scale(1.12)} }
 
-/* 突破横幅（桌宠页 + 桌宠窗口） */
+/* 突破横幅（助手页 + 助手窗口） */
 .breakthrough-banner {
   position:fixed; top:0; left:0; right:0; z-index:9999;
   padding:14px; text-align:center; font-size:18px; font-weight:800;
@@ -359,7 +359,7 @@ body {
   100%{transform:translateY(-100%);opacity:0}
 }
 
-/* ===== 桌宠羁绊 / 互动 ===== */
+/* ===== 助手羁绊 / 互动 ===== */
 .bond-card {
   background:var(--panel); border:1px solid var(--border); border-radius:14px;
   padding:16px 20px; margin-bottom:18px; max-width:900px;

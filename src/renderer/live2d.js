@@ -243,7 +243,7 @@
         step();
       });
     } catch (e) {}
-    // 定时随机微表情：让桌宠"活"起来（每 12~25 秒换一次，停留 2.5 秒）
+    // 定时随机微表情：让助手"活"起来（每 12~25 秒换一次，停留 2.5 秒）
     function autoExp() {
       const pool = ['happy', 'blink', 'shy', 'heart', 'blink', 'surprised', 'star', 'grin',
         'teary', 'sly', 'daze', 'rabbit', 'pout', 'happy'];
@@ -349,7 +349,7 @@
     if (hit !== lastHit) {
       lastHit = hit;
       window.ballApi.hit(hit);
-      // 鼠标进入桌宠模型区域 → 显示带情绪的悬浮台词（节流：15 秒内最多一次）
+      // 鼠标进入助手模型区域 → 显示带情绪的悬浮台词（节流：15 秒内最多一次）
       if (hit && !dragging && Date.now() - (updateHit._lastHover || 0) > 15000) {
         updateHit._lastHover = Date.now();
         playExp('happy', 1600);

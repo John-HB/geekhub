@@ -25,7 +25,7 @@
   <!-- 一级菜单（像 QQ 的主导航） -->
   <nav class="topnav" id="topnav">
     <button class="topnav-item active" data-page="tools"><span class="tn-icon">🧰</span><span>工具类</span></button>
-    <button class="topnav-item" data-page="pet"><span class="tn-icon">🐾</span><span>桌宠系统</span></button>
+    <button class="topnav-item" data-page="pet"><span class="tn-icon">🐾</span><span>助手系统</span></button>
     <button class="topnav-item" data-page="monitor"><span class="tn-icon">📊</span><span>系统监控</span></button>
     <button class="topnav-item" data-page="efficiency"><span class="tn-icon">⚡</span><span>效率工具</span></button>
     <button class="topnav-item" data-page="market"><span class="tn-icon">🛒</span><span>模型市场</span></button>
@@ -77,10 +77,10 @@
   </div>
 
 
-  <!-- 桌宠系统页 -->
+  <!-- 助手系统页 -->
   <div class="app-body page-hidden" id="page-pet">
     <aside class="sidebar">
-      <div class="side-section-label">桌宠</div>
+      <div class="side-section-label">助手</div>
       <nav class="category-nav">
         <div class="cat-item active" data-pet="growth"><span class="cat-icon">⭐</span><span class="cat-name">成长档案</span></div>
         <div class="cat-item" data-pet="models"><span class="cat-icon">🎀</span><span class="cat-name">角色管理</span></div>
@@ -95,7 +95,7 @@
         <div class="growth-card" id="growth-card">
           <div class="growth-avatar" id="grow-avatar">🐾</div>
           <div class="growth-info">
-            <div class="growth-title">我的桌宠 · 修炼境界</div>
+            <div class="growth-title">我的助手 · 修炼境界</div>
             <div class="growth-level"><span class="growth-realm" id="grow-realm">斗者</span> <span class="growth-star" id="grow-star">一星</span> <span class="growth-stage" id="grow-stage">第 1 阶 / 90</span></div>
             <div class="growth-bar"><div id="grow-progress"></div></div>
             <div class="growth-exp" id="grow-exp">经验 0 · 在线 0 分钟</div>
@@ -128,16 +128,16 @@
         </div>
         <div class="growth-tips">
           <h3>修炼规则</h3>
-          <p>桌宠每在线 <b>1 秒</b>获得 <b>1 点经验</b>（装扮评分可获得加成）。当前体系：<b id="grow-desc">斗破苍穹 · 10 大境界 × 9 星</b>，合计 <b id="grow-total">90 阶</b>。</p>
+          <p>助手每在线 <b>1 秒</b>获得 <b>1 点经验</b>（装扮评分可获得加成）。当前体系：<b id="grow-desc">斗破苍穹 · 10 大境界 × 9 星</b>，合计 <b id="grow-total">90 阶</b>。</p>
           <p>这是一条<b>慢速修行路</b>：从初阶到满级约需 <b>3 年在线时间</b>，且越往后越难——前期数天一阶，后期一阶要数月。切换体系时<b>进度完全保留</b>，只换成对应世界的境界叫法。</p>
           <p>当前境界：<b id="grow-realm-list">斗者 → 斗师 → 大斗师 → 斗灵 → 斗王 → 斗皇 → 斗宗 → 斗尊 → 斗圣 → 斗帝</b>。</p>
-          <p>当前桌宠：<b id="grow-model">—</b></p>
+          <p>当前助手：<b id="grow-model">—</b></p>
           <p>运行模式：<b id="grow-mode">固定模式</b>　切换来源：<b id="grow-source">♥ 喜欢的</b></p>
         </div>
       </section>
       <section id="pet-models" class="pet-section hidden">
         <div class="pet-actions">
-          <button class="primary-btn" id="btn-pet-picker">🎀 选择桌宠</button>
+          <button class="primary-btn" id="btn-pet-picker">🎀 选择助手</button>
           <button class="ghost-btn" id="btn-pet-groups">📂 管理切换分组</button>
           <button class="ghost-btn" id="btn-pet-fav">♥ 查看喜欢的</button>
         </div>
@@ -201,7 +201,7 @@
       </section>
       <section id="pet-work" class="pet-section hidden">
         <div class="coin-header"><span class="coin-icon">💼</span><span>打工中心</span><span id="work-status" class="tip">空闲中</span></div>
-        <p class="tip">让桌宠去打工赚金币，打工需要消耗体力。体力可以休息或用能量饮料回复。</p>
+        <p class="tip">让助手去打工赚金币，打工需要消耗体力。体力可以休息或用能量饮料回复。</p>
         <div class="work-progress hidden" id="work-progress"><div id="work-progress-bar"></div><span id="work-progress-text"></span></div>
         <div id="work-list" class="work-list"></div>
       </section>
@@ -327,7 +327,7 @@
         <div class="stat-card"><div class="stat-label">CPU 占用</div><div class="stat-val" id="stat-cpu">—</div><div class="stat-sub" id="stat-cores">逻辑核心 —</div><div class="stat-bar"><div id="bar-cpu"></div></div></div>
         <div class="stat-card"><div class="stat-label">内存占用</div><div class="stat-val" id="stat-mem">—</div><div class="stat-sub" id="stat-memsub">—</div><div class="stat-bar"><div id="bar-mem"></div></div></div>
         <div class="stat-card"><div class="stat-label">系统运行</div><div class="stat-val" id="stat-up">—</div><div class="stat-sub">距上次开机</div></div>
-        <div class="stat-card"><div class="stat-label">桌宠联动</div><div class="stat-val" id="stat-petmood">—</div><div class="stat-sub" id="stat-pettip">系统压力会影响桌宠心情</div></div>
+        <div class="stat-card"><div class="stat-label">助手联动</div><div class="stat-val" id="stat-petmood">—</div><div class="stat-sub" id="stat-pettip">系统压力会影响助手心情</div></div>
       </div>
       <div class="chart-card">
         <h3>CPU 历史（最近 3 分钟）</h3>
@@ -335,7 +335,7 @@
       </div>
       <div class="monitor-tip">
         <h3>说明</h3>
-        <p>每 3 秒采样一次，数据来自系统 API，不依赖第三方库。内存占用高时桌宠会显示「疲惫」表情，提醒你该休息或清理一下了。</p>
+        <p>每 3 秒采样一次，数据来自系统 API，不依赖第三方库。内存占用高时助手会显示「疲惫」表情，提醒你该休息或清理一下了。</p>
       </div>
     </main>
   </div>
@@ -352,7 +352,7 @@
         </div>
       </div>
       <div class="settings-card">
-        <h3>桌宠运行模式</h3>
+        <h3>助手运行模式</h3>
         <div class="setting-row">
           <button class="ghost-btn" data-runmode="fixed">固定模式</button>
           <button class="ghost-btn" data-runmode="timer">定时切换</button>
@@ -364,7 +364,7 @@
         </div>
       </div>
       <div class="settings-card">
-        <h3>桌宠渲染帧率</h3>
+        <h3>助手渲染帧率</h3>
         <p class="tip" id="fps-tip">默认<b>跟随屏幕刷新率</b>。帧率越高越流畅，也越吃 CPU；只有在掉帧时程序才会自动轻微降低内部分辨率来保帧率。</p>
         <div class="setting-row" id="fps-row">
           <button class="ghost-btn" data-fps="0">跟随屏幕</button>
@@ -391,7 +391,7 @@
 
       <div class="settings-card">
         <h3>说明</h3>
-        <p class="tip">桌宠的速度、大小、眼动等设置请在托盘或桌宠右键菜单中调整；本页只做全局快捷设置。</p>
+        <p class="tip">助手的速度、大小、眼动等设置请在托盘或助手右键菜单中调整；本页只做全局快捷设置。</p>
       </div>
     </main>
   </div>

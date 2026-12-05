@@ -216,7 +216,7 @@ $('#btn-close').onclick = () => window.api.close();
 
 refresh();
 
-/* ===== 一级菜单 / 桌宠系统 / 设置 ===== */
+/* ===== 一级菜单 / 助手系统 / 设置 ===== */
 const REALM_COLORS = ['#9e9e9e','#4caf50','#03a9f4','#2196f3','#3f51b5','#9c27b0','#673ab7','#ff9800','#ff5722','#ffd700'];
 
 function switchPage(page) {
@@ -947,8 +947,8 @@ async function refreshMonitor() {
     $('#stat-up').textContent = fmtUptime(s.uptime || 0);
     $('#monitor-up').textContent = '已运行 ' + fmtUptime(s.uptime || 0);
     // 联动心情
-    let mood = '愉快', tip = '系统压力会影响桌宠心情';
-    if (s.mem >= 85 || s.cpu >= 90) { mood = '😫 疲惫'; tip = '系统压力较大，桌宠也累了'; }
+    let mood = '愉快', tip = '系统压力会影响助手心情';
+    if (s.mem >= 85 || s.cpu >= 90) { mood = '😫 疲惫'; tip = '系统压力较大，助手也累了'; }
     else if (s.mem >= 70 || s.cpu >= 70) { mood = '😥 有点累'; tip = '资源占用偏高，注意清理'; }
     $('#stat-petmood').textContent = mood;
     $('#stat-pettip').textContent = tip;
@@ -986,7 +986,7 @@ async function refreshPetModels() {
   try {
     const m = await window.api.currentModel();
     const fav = await window.api.favList();
-    $('#pet-model-info').innerHTML = `当前角色：<b>${m.display}</b><br>收藏数量：<b>${fav.length}</b> 个<br><span class="tip">右键桌宠可加入喜欢、切换运行模式</span>`;
+    $('#pet-model-info').innerHTML = `当前角色：<b>${m.display}</b><br>收藏数量：<b>${fav.length}</b> 个<br><span class="tip">右键助手可加入喜欢、切换运行模式</span>`;
   } catch (e) {}
 }
 
@@ -998,7 +998,7 @@ async function refreshSettings() {
   } catch (e) {}
 }
 
-// 桌宠页子菜单
+// 助手页子菜单
 document.querySelectorAll('[data-pet]').forEach(el => el.onclick = () => {
   document.querySelectorAll('[data-pet]').forEach(x => x.classList.toggle('active', x === el));
   const pg = el.dataset.pet;
@@ -1031,7 +1031,7 @@ $('#set-interval').onchange = async (e) => {
 };
 $('#btn-set-source').onclick = () => window.api.openGroupManager();
 
-// 桌宠渲染帧率设置
+// 助手渲染帧率设置
 async function measureRefresh() {
   return new Promise((res) => {
     let c = 0; const t0 = performance.now();
@@ -1058,7 +1058,7 @@ async function refreshFpsRow() {
 document.querySelectorAll('#fps-row [data-fps]').forEach(b => b.onclick = async () => {
   await window.api.petFpsSet(Number(b.dataset.fps));
   refreshFpsRow();
-  toast(Number(b.dataset.fps) === 0 ? '桌宠帧率：跟随屏幕' : '桌宠帧率：' + b.dataset.fps + ' fps');
+  toast(Number(b.dataset.fps) === 0 ? '助手帧率：跟随屏幕' : '助手帧率：' + b.dataset.fps + ' fps');
 });
 refreshFpsRow();
 

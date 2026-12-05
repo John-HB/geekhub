@@ -32,7 +32,7 @@ let petTheme = '麦小雯';
 let uiTheme = 'dark';
 let petMode = 'live2d';            // live2d = Live2D 少女 | girl = SVG 少女 | image = 头像图片
 let live2dModel = 'Hiyori';        // 当前 Live2D 角色
-let live2dSize = 'medium';         // 桌宠尺寸 small | medium | large | xlarge
+let live2dSize = 'medium';         // 助手尺寸 small | medium | large | xlarge
 
 // ===== 收藏 / 切换分组 / 养成 / 模式 =====
 let favorites = [];                 // 喜欢的模型名数组
@@ -59,7 +59,7 @@ let workState = { active: false, job: '', endsAt: 0 };   // 当前打工状态
 let bagSlots = {};                  // { 格子索引: 物品key } 拖拽布局
 let desktopGroups = {};             // { 组名: [项ID...] } 桌面整理文件组
 let desktopItemMap = {};            // { itemId: {path,name,type} } 路径映射（含非桌面项）
-// 桌宠互动：好感度 / 心情 / 装扮（按角色独立）
+// 助手互动：好感度 / 心情 / 装扮（按角色独立）
 let petBond = {};                   // { 角色名: { affection, mood, fedAt, pettedAt, outfit } }
 function loadSettings() {
   try {
@@ -249,7 +249,7 @@ function openPicker() {
   const d = ballDims();
   pickerWindow = new BrowserWindow({
     width: 860, height: 620, minWidth: 700, minHeight: 500,
-    title: '选择桌宠', backgroundColor: '#1e1e1e',
+    title: '选择助手', backgroundColor: '#1e1e1e',
     webPreferences: { preload: path.join(__dirname, 'picker-preload.js'), contextIsolation: true }
   });
   pickerWindow.loadFile(path.join(RES, 'pet-picker.html'));
@@ -319,7 +319,7 @@ function startSysMonitor() {
   sysSnapshot();
   _sysTimer = setInterval(() => {
     const snap = sysSnapshot();
-    // 桌宠联动：系统压力高时通知渲染层
+    // 助手联动：系统压力高时通知渲染层
     if (ballWindow && !ballWindow.isDestroyed()) {
       ballWindow.webContents.send('sys-state', snap);
     }
@@ -330,7 +330,7 @@ function startSysMonitor() {
   }, 3000);
 }
 
-// ===== 桌宠互动：喂食 / 摸头 / 装扮 =====
+// ===== 助手互动：喂食 / 摸头 / 装扮 =====
 const FOODS = [
   { key: 'candy',  name: '糖果',   icon: '🍬', affection: 3, mood: 12 },
   { key: 'cake',   name: '蛋糕',   icon: '🍰', affection: 6, mood: 18 },
@@ -795,7 +795,7 @@ function useItem(key) {
 function startWork(jobKey) {
   const job = JOBS.find(j => j.key === jobKey);
   if (!job) return { ok:false, msg:'工作不存在' };
-  if (workState.active) return { ok:false, msg:'桌宠正在打工中' };
+  if (workState.active) return { ok:false, msg:'助手正在打工中' };
   const st = petState();
   if (st.energy < job.energy) return { ok:false, msg:`体力不足，需要 ${job.energy} 点` };
   st.energy -= job.energy; st.mood = Math.max(0, st.mood + job.mood);
@@ -939,7 +939,7 @@ function timeOfDay() {
   if (h >= 17 && h < 22) return 'evening';
   return 'night';
 }
-// 悬浮情绪台词：带动作/表情描写，鼠标移到桌宠上时显示
+// 悬浮情绪台词：带动作/表情描写，鼠标移到助手上时显示
 const HOVER_LINES = {
   happy: ['(眼睛亮晶晶) 你来啦！','(开心地蹦了一下) 今天真开心~','(冲你挥手) 嗨嗨嗨！','(笑眯眯) 看到你就高兴'],
   calm:  ['(歪头看你) 嗯？','(眨眨眼) 在呢~','(安静地望着你)','(轻轻点头) 你好呀'],
@@ -1722,7 +1722,7 @@ function createBall() {
         contextIsolation: true, nodeIntegration: false,
         // Live2D 模型需要 fetch 本地文件，关掉本地页面的 web 安全限制
         webSecurity: petMode !== 'live2d',
-        // 关键：桌宠是常驻透明置顶窗口，默认会被 Chromium 后台节流（掉帧/画面滞后）
+        // 关键：助手是常驻透明置顶窗口，默认会被 Chromium 后台节流（掉帧/画面滞后）
         backgroundThrottling: false,
         preload: path.join(__dirname, 'ball-preload.js')
       }
@@ -1977,14 +1977,14 @@ function showBall(atBottomRight = false) {
 }
 function hideBall() { if (ballWindow && !ballWindow.isDestroyed()) ballWindow.hide(); }
 function showMainWindow() {
-  // 桌宠持续显示在主界面旁边（用户希望打开主界面时桌宠仍在桌面）
+  // 助手持续显示在主界面旁边（用户希望打开主界面时助手仍在桌面）
   createMainWindow();
   mainWindow.show();
   mainWindow.focus();
   if (petMode && ballWindow && !ballWindow.isDestroyed() && !ballWindow.isVisible()) showBall();
 }
 
-// ---------------- 桌宠物理 / 跟随引擎 ----------------
+// ---------------- 助手物理 / 跟随引擎 ----------------
 const TICK = 16;                       // ms，约 60fps
 const DRAG_TICK = 8;                  // ms，拖动时提高到 125Hz，避免一卡一卡
 const GRAVITY = 2200;                  // px/s²，抛掷下落
@@ -1992,7 +1992,7 @@ const REST = 0.55;                     // 反弹能量保留
 const FOLLOW_LERPS = { slow: 0.07, normal: 0.14, fast: 0.3 };   // 跟随缓动系数（档位）
 let followSpeed = 'normal';
 let eyeSpeed = 'normal';             // 眼动跟随速度 slow | normal | fast
-function dims() { return ballDims(); } // 当前桌宠窗口尺寸
+function dims() { return ballDims(); } // 当前助手窗口尺寸
 const phys = {
   mode: 'idle',          // idle | throw | follow
   vx: 0, vy: 0,
@@ -2005,7 +2005,7 @@ const phys = {
   lastCursorSent: 0                // 眼球跟随节流
 };
 
-// 合并所有显示器的工作区：允许桌宠在双屏/多屏之间自由拖动
+// 合并所有显示器的工作区：允许助手在双屏/多屏之间自由拖动
 function allWorkArea() {
   try {
     const displays = screen.getAllDisplays();
@@ -2150,7 +2150,7 @@ function saveSettings_follow(v) {
 function setPetMode(mode) {
   if (petMode === mode) return;
   petMode = mode; saveSettings();
-  // 重建桌宠窗口
+  // 重建助手窗口
   if (ballWindow && !ballWindow.isDestroyed()) { ballWindow.destroy(); ballWindow = null; }
   showBall(true);
   refreshTray();
@@ -2209,7 +2209,7 @@ function buildTrayMenu() {
     }] : []),
     { type: 'separator' },
     {
-      label: '桌宠模式',
+      label: '助手模式',
       submenu: [
         { label: '固定模式' + (petRunMode === 'fixed' ? '  ✓' : ''), click: () => { petRunMode = 'fixed'; saveSettings(); restartSwitchTimer(); refreshTray(); } },
         { label: '定时切换' + (petRunMode === 'timer' ? '  ✓' : ''), click: () => { petRunMode = 'timer'; saveSettings(); restartSwitchTimer(); refreshTray(); } },
@@ -2220,11 +2220,11 @@ function buildTrayMenu() {
         { label: 'Live2D 少女' + (petMode === 'live2d' ? '  ✓' : ''), click: () => setPetMode('live2d') },
         { label: '简笔画少女' + (petMode === 'girl' ? '  ✓' : ''), click: () => setPetMode('girl') },
         { label: '头像图片' + (petMode === 'image' ? '  ✓' : ''), click: () => setPetMode('image') },
-        { label: 'AI 桌宠（敬请期待）', enabled: false }
+        { label: 'AI 助手（敬请期待）', enabled: false }
       ]
     },
     ...(petMode === 'image' ? [{
-      label: '切换桌宠',
+      label: '切换助手',
       submenu: petThemes().map(t => ({
         label: t + (t === petTheme ? '  ✓' : ''),
         click: () => setPetTheme(t)
@@ -2271,7 +2271,7 @@ function buildTrayMenu() {
         { label: '管理切换分组…', click: () => openGroupManager() }
       ]
     }, {
-      label: '选择桌宠…', click: openPicker
+      label: '选择助手…', click: openPicker
     }, {
       label: 'Live2D 角色',
       submenu: live2dModels().map(m => ({
@@ -2279,7 +2279,7 @@ function buildTrayMenu() {
         click: () => setLive2dModel(m)
       }))
     }, {
-      label: '桌宠大小',
+      label: '助手大小',
       submenu: [
         { label: '小' + (live2dSize === 'small' ? '  ✓' : ''), click: () => setLive2dSize('small') },
         { label: '中' + (live2dSize === 'medium' ? '  ✓' : ''), click: () => setLive2dSize('medium') },
@@ -2332,7 +2332,7 @@ if (!app.requestSingleInstanceLock()) {
     loadClipboardHistory();       // 剪贴板历史从独立本地文件读取
     startClipboardWatch();
     createMainWindow();
-    showBall(true);          // 桌宠出现在右下角
+    showBall(true);          // 助手出现在右下角
     // 不再默认开启桌面抽屉（按用户要求关闭）
     if (mainWindow) mainWindow.show();  // 主窗口直接弹出，让用户看到程序启动了
   });
@@ -2494,23 +2494,23 @@ ipcMain.on('ball-menu', () => {
     { label: '扔出去！', click: () => throwBall((Math.random() > 0.5 ? 1 : -1) * (500 + Math.random() * 600), -(600 + Math.random() * 500)) },
     { type: 'separator' },
     {
-      label: '桌宠模式',
+      label: '助手模式',
       submenu: [
         { label: 'Live2D 少女' + (petMode === 'live2d' ? '  ✓' : ''), click: () => setPetMode('live2d') },
         { label: '简笔画少女' + (petMode === 'girl' ? '  ✓' : ''), click: () => setPetMode('girl') },
         { label: '头像图片' + (petMode === 'image' ? '  ✓' : ''), click: () => setPetMode('image') },
-        { label: 'AI 桌宠（敬请期待）', enabled: false }
+        { label: 'AI 助手（敬请期待）', enabled: false }
       ]
     },
     ...(petMode === 'image' ? [{
-      label: '切换桌宠',
+      label: '切换助手',
       submenu: petThemes().map(t => ({
         label: t + (t === petTheme ? '  ✓' : ''),
         click: () => setPetTheme(t)
       }))
     }] : []),
     ...(petMode === 'live2d' ? [{
-      label: '选择桌宠…', click: openPicker
+      label: '选择助手…', click: openPicker
     }, {
       label: 'Live2D 角色',
       submenu: live2dModels().map(m => ({
@@ -2518,7 +2518,7 @@ ipcMain.on('ball-menu', () => {
         click: () => setLive2dModel(m)
       }))
     }, {
-      label: '桌宠大小',
+      label: '助手大小',
       submenu: [
         { label: '小' + (live2dSize === 'small' ? '  ✓' : ''), click: () => setLive2dSize('small') },
         { label: '中' + (live2dSize === 'medium' ? '  ✓' : ''), click: () => setLive2dSize('medium') },
@@ -2561,7 +2561,7 @@ ipcMain.on('ball-release', () => {
   }
 });
 
-// 桌宠主题：返回该主题下所有图片，idle 优先 00.png
+// 助手主题：返回该主题下所有图片，idle 优先 00.png
 ipcMain.handle('get-pet-theme', () => petTheme);
 // ===== 收藏 / 分组 / 养成 / 模式 IPC =====
 ipcMain.handle('live2d-models', () => live2dModels().map(n => ({ name: n, display: modelDisplayName(n) })));
@@ -2655,7 +2655,7 @@ ipcMain.handle('outfit-unequip', (event, slot) => unequipSlot(slot));
 ipcMain.handle('equip-slots', () => EQUIP_SLOTS);
 ipcMain.handle('bag-layout', () => bagLayout());
 ipcMain.handle('bag-move', (event, from, to) => moveBagSlot(from, to));
-// 统一台词入口：渲染层点桌宠/互动时请求，用主进程 112 条情境库
+// 统一台词入口：渲染层点助手/互动时请求，用主进程 112 条情境库
 ipcMain.handle('get-line', (event, scene) => {
   const st = petState();
   if (scene === 'drag') return smartLine('drag', st);
@@ -3496,7 +3496,7 @@ ipcMain.handle('set-level-system', (e, key) => {
 ipcMain.handle('open-group-manager', () => { openGroupManager(); return { ok: true }; });
 
 ipcMain.handle('get-eye-speed', () => eyeSpeed);
-// 桌宠渲染帧率：0 = 跟随屏幕刷新率（上限 120）
+// 助手渲染帧率：0 = 跟随屏幕刷新率（上限 120）
 let petFps = 0;
 function maxRefreshRate() {
   try {
