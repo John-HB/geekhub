@@ -3449,6 +3449,16 @@ ipcMain.handle('game-feed-fish', (e, key) => game.feedFish(key));
 ipcMain.handle('game-adventure-state', () => game.adventureState());
 ipcMain.handle('game-battle', (e, n) => game.battle(n));
 ipcMain.handle('game-state', () => ({ coins, level: petGrowth.level, exp: Math.floor(petGrowth.exp || 0) }));
+ipcMain.handle('game-reward', (e, c, x) => {
+  const coin = Math.max(0, Math.min(10000, Math.floor(c) || 0));
+  const exp = Math.max(0, Math.min(10000, Math.floor(x) || 0));
+  coins += coin;
+  petGrowth.exp = (petGrowth.exp || 0) + exp;
+  const ns = stageForExp(petGrowth.exp);
+  if (ns > petGrowth.level) petGrowth.level = ns;
+  saveSettings();
+  return { ok: true, coins, exp };
+});
 
 // Markdown 预览器：独立窗口，marked + mermaid 离线渲染（随工具分发）
 function openMdWindow() {

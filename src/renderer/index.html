@@ -88,8 +88,7 @@
         <div class="cat-item" data-pet="bag"><span class="cat-icon">🎒</span><span class="cat-name">我的背包</span></div>
         <div class="cat-item" data-pet="dress"><span class="cat-icon">✨</span><span class="cat-name">装扮评分</span></div>
         <div class="cat-item" data-pet="work"><span class="cat-icon">💼</span><span class="cat-name">打工中心</span></div>
-        <div class="cat-item" data-pet="fish"><span class="cat-icon">🎣</span><span class="cat-name">钓鱼乐园</span></div>
-        <div class="cat-item" data-pet="adventure"><span class="cat-icon">⚔️</span><span class="cat-name">闯关冒险</span></div>
+        <div class="cat-item" data-pet="quest"><span class="cat-icon">🗺️</span><span class="cat-name">像素寻宝</span></div>
       </nav>
     </aside>
     <main class="main pet-page">
@@ -207,34 +206,13 @@
         <div class="work-progress hidden" id="work-progress"><div id="work-progress-bar"></div><span id="work-progress-text"></span></div>
         <div id="work-list" class="work-list"></div>
       </section>
-      <section id="pet-fish" class="pet-section hidden">
-        <div class="coin-header"><span class="coin-icon">🎣</span><span>钓鱼乐园</span><span id="fish-stat" class="tip">抛竿 0 次</span></div>
-        <p class="tip">抛竿等待一会儿就能钓到鱼！鱼可以卖金币、喂助手加好感，还能收集图鉴。稀有鱼更值钱。</p>
-        <div class="fish-stage">
-          <div id="fish-scene" class="fish-scene">🌊<div id="fish-bobber" class="fish-bobber hidden">🎣</div></div>
-          <button id="btn-cast" class="primary-btn fish-cast">🎣 抛竿钓鱼</button>
-          <div id="fish-result" class="fish-result"></div>
+      <section id="pet-quest" class="pet-section hidden">
+        <div class="coin-header"><span class="coin-icon">🗺️</span><span>像素寻宝</span><span class="tip">WASD 移动 · 鼠标攻击 · 1-9 切武器 · B 背包</span></div>
+        <p class="tip">在地图上探索、打怪、捡金币和宝物！游戏结束后得分自动兑换成助手的金币和经验。</p>
+        <div class="quest-frame">
+          <iframe id="quest-iframe" src="game-quest.html" title="像素寻宝"></iframe>
         </div>
-        <div class="fish-summary">
-          <div class="fish-stat-card"><div class="fish-stat-val" id="fish-casts">0</div><div class="fish-stat-label">抛竿次数</div></div>
-          <div class="fish-stat-card"><div class="fish-stat-val" id="fish-found">0/9</div><div class="fish-stat-label">图鉴收集</div></div>
-          <div class="fish-stat-card"><div class="fish-stat-val" id="fish-earned">0</div><div class="fish-stat-label">累计金币</div></div>
-        </div>
-        <div class="dress-head-row"><h3>🐟 鱼类图鉴</h3></div>
-        <div id="fish-catalog" class="fish-catalog"></div>
-        <div class="dress-head-row"><h3>🎁 我的渔获（点击喂助手）</h3></div>
-        <div id="fish-bag" class="fish-bag"></div>
-      </section>
-      <section id="pet-adventure" class="pet-section hidden">
-        <div class="coin-header"><span class="coin-icon">⚔️</span><span>闯关冒险</span><span id="adv-power" class="tip">战力 —</span></div>
-        <p class="tip">带助手闯关打怪，胜利得金币+经验+好感，还能解锁下一关。战力由助手等级和好感决定，练级后来挑战更强的怪物吧！</p>
-        <div class="adv-summary">
-          <div class="fish-stat-card"><div class="fish-stat-val" id="adv-cleared">0/10</div><div class="fish-stat-label">已通关</div></div>
-          <div class="fish-stat-card"><div class="fish-stat-val" id="adv-wins">0</div><div class="fish-stat-label">胜场</div></div>
-          <div class="fish-stat-card"><div class="fish-stat-val" id="adv-losses">0</div><div class="fish-stat-label">败场</div></div>
-        </div>
-        <div id="adv-levels" class="adv-levels"></div>
-        <div id="adv-result" class="adv-result"></div>
+        <div class="quest-tip">🎮 操作：WASD/方向键移动，鼠标左键攻击，数字键 1-9 切换武器，B 打开背包，R 重开。打怪掉落金币，游戏结束时结算给助手。</div>
       </section>
     </main>
   </div>

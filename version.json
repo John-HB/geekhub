@@ -1,6 +1,6 @@
 {
-  "version": "1.1.12",
+  "version": "1.1.13",
   "name": "GeekHub",
-  "notes": "助手系统新增钓鱼乐园+闯关冒险小游戏",
+  "notes": "助手系统换成可交互的像素寻宝RPG游戏",
   "commit": "b891fbf"
 }

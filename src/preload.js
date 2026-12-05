@@ -69,6 +69,7 @@ contextBridge.exposeInMainWorld('api', {
   gameAdventureState: () => ipcRenderer.invoke('game-adventure-state'),
   gameBattle: (n) => ipcRenderer.invoke('game-battle', n),
   gameState: () => ipcRenderer.invoke('game-state'),
+  gameReward: (coins, exp) => ipcRenderer.invoke('game-reward', coins, exp),
   petState: () => ipcRenderer.invoke('pet-state'),
   petInteract: (kind, arg) => ipcRenderer.invoke('pet-interact', kind, arg),
   petFoods: () => ipcRenderer.invoke('pet-foods'),

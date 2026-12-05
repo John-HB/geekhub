@@ -1003,7 +1003,7 @@ async function refreshSettings() {
 document.querySelectorAll('[data-pet]').forEach(el => el.onclick = () => {
   document.querySelectorAll('[data-pet]').forEach(x => x.classList.toggle('active', x === el));
   const pg = el.dataset.pet;
-  ['growth','models','shop','bag','dress','work','fish','adventure'].forEach(k => {
+  ['growth','models','shop','bag','dress','work','quest'].forEach(k => {
     const el = document.getElementById('pet-' + k);
     if (el) el.classList.toggle('hidden', k !== pg);
   });
@@ -1012,8 +1012,7 @@ document.querySelectorAll('[data-pet]').forEach(el => el.onclick = () => {
   else if (pg === 'bag') refreshBag();
   else if (pg === 'dress') { refreshDress(); refreshOutfits(); }
   else if (pg === 'work') refreshWork();
-  else if (pg === 'fish') refreshFish();
-  else if (pg === 'adventure') refreshAdventure();
+  else if (pg === 'quest') { /* iframe 游戏自行运行，无需刷新 */ }
   else refreshPetModels();
 });
 
@@ -1247,96 +1246,15 @@ function showToolPreview(title, md) {
   modal.style.display = 'flex';
 }
 
-/* ================= 助手小游戏：钓鱼 / 闯关 ================= */
-let _fishCasting = false;
-
-async function refreshFish() {
+/* ================= 像素寻宝：游戏结算接入助手系统 ================= */
+// 游戏 iframe 结束时 postMessage 上报得分，这里兑换成助手的金币+经验
+window.addEventListener('message', async (e) => {
+  const d = e.data;
+  if (!d || d.type !== 'geekhub-game-reward') return;
   try {
-    const s = await window.api.gameFishState();
-    $('#fish-casts').textContent = s.casts;
-    $('#fish-found').textContent = s.discovered + '/' + s.species;
-    $('#fish-earned').textContent = s.totalCoins;
-    $('#fish-stat').textContent = '抛竿 ' + s.casts + ' 次';
-    // 图鉴
-    const cat = $('#fish-catalog');
-    cat.innerHTML = s.catalog.map(f => {
-      const got = !!s.collection[f.key], cnt = s.catches[f.key] || 0;
-      return `<div class="fish-item ${got?'':'locked'}" title="${f.name} · ${f.rarityName}">
-        ${cnt?`<span class="fi-count">×${cnt}</span>`:''}
-        <div class="fi-icon">${f.icon}</div><div class="fi-name">${got?f.name:'???'}</div>
-        <div class="fi-rarity" style="color:${f.color}">${got?f.rarityName:'未发现'}</div></div>`;
-    }).join('');
-    // 渔获背包（点击喂助手）
-    const bag = $('#fish-bag');
-    const owned = s.catalog.filter(f => (s.catches[f.key]||0) > 0);
-    bag.innerHTML = owned.length
-      ? owned.map(f => `<div class="fish-catch" data-fish="${f.key}" title="点击喂给助手，加好感">${f.icon} ${f.name} <span class="cnt">×${s.catches[f.key]}</span></div>`).join('')
-      : '<span class="tip">还没有渔获，先抛竿试试吧～</span>';
-    bag.querySelectorAll('[data-fish]').forEach(el => el.onclick = async () => {
-      const r = await window.api.gameFeedFish(el.dataset.fish);
-      if (r.ok) { toast(`${r.pet} 吃了 ${r.fish}，好感 +${r.affection}`); refreshFish(); }
-      else toast(r.msg || '喂食失败');
-    });
-  } catch (e) { console.error('refreshFish', e); }
-}
-
-async function refreshAdventure() {
-  try {
-    const s = await window.api.gameAdventureState();
-    $('#adv-power').textContent = '战力 ' + s.power;
-    $('#adv-cleared').textContent = s.cleared.length + '/' + s.levels.length;
-    $('#adv-wins').textContent = s.wins;
-    $('#adv-losses').textContent = s.losses;
-    $('#adv-levels').innerHTML = s.levels.map(l => {
-      const status = l.cleared ? '✅ 已通关' : (l.unlocked ? '可挑战' : '🔒 未解锁');
-      return `<div class="adv-level ${l.cleared?'cleared':''} ${l.unlocked?'':'locked'}">
-        <div class="al-icon">${l.icon}</div>
-        <div class="al-info"><div class="al-name">第 ${l.n} 关 · ${l.name}</div>
-          <div class="al-meta">血量 ${l.hp} · 攻击 ${l.atk} · 奖励 ${l.coin}金币 + ${l.exp}经验 · ${status}</div></div>
-        ${l.unlocked && !l.cleared ? `<button class="primary-btn" data-battle="${l.n}">⚔️ 挑战</button>` : ''}
-        ${l.cleared ? `<button class="ghost-btn" data-battle="${l.n}">🔄 再战</button>` : ''}
-      </div>`;
-    }).join('');
-    $('#adv-levels').querySelectorAll('[data-battle]').forEach(el => el.onclick = () => doBattle(+el.dataset.battle));
-  } catch (e) { console.error('refreshAdventure', e); }
-}
-
-async function doBattle(n) {
-  const box = $('#adv-result');
-  box.className = 'adv-result'; box.textContent = '⚔️ 战斗中…';
-  try {
-    const r = await window.api.gameBattle(n);
-    if (!r.ok) { box.className='adv-result lose'; box.textContent = r.msg || '挑战失败'; return; }
-    if (r.win) {
-      box.className = 'adv-result win';
-      box.innerHTML = `🎉 <b>胜利！</b> 击败了「${r.level.name}」的怪物，经过 ${r.rounds} 回合，获得 <b>${r.coin} 金币</b> + <b>${r.exp} 经验</b> + <b>${r.affection} 好感</b>${r.unlocked>n?`，解锁第 ${r.unlocked} 关！`:''}`;
-      toast('闯关胜利！金币 +' + r.coin + '，经验 +' + r.exp);
-    } else {
-      box.className = 'adv-result lose';
-      box.textContent = '😵 ' + (r.msg || '战斗失败');
+    if (window.api && window.api.gameReward) {
+      const r = await window.api.gameReward(d.coins, d.exp);
+      if (r && r.ok) toast(`🗺️ 寻宝结算：金币 +${d.coins}，经验 +${d.exp}`);
     }
-    refreshAdventure();
-  } catch (e) { box.className='adv-result lose'; box.textContent = '战斗出错：' + e.message; }
-}
-
-$('#btn-cast').onclick = async () => {
-  if (_fishCasting) return;
-  _fishCasting = true;
-  const btn = $('#btn-cast'), result = $('#fish-result'), bob = $('#fish-bobber');
-  btn.disabled = true; btn.textContent = '⏳ 等待鱼儿上钩…';
-  bob.classList.remove('hidden'); result.textContent = '静静等待…';
-  const wait = 1200 + Math.random() * 1800;
-  await new Promise(r => setTimeout(r, wait));
-  try {
-    const r = await window.api.gameCast();
-    if (r.ok) {
-      const f = r.fish;
-      result.innerHTML = `${f.icon} <span style="color:${r.color}">${f.name}（${r.rarity}）</span>上钩了！+${r.coinsGain} 金币 +${r.expGain} 经验${r.isNew?'<span class="new-tag">NEW</span>':''}`;
-      toast(`钓到 ${f.name}！金币 +${r.coinsGain}`);
-      refreshFish();
-    } else { result.textContent = '钓失败了…再试一次'; }
-  } catch (e) { result.textContent = '出错：' + e.message; }
-  bob.classList.add('hidden');
-  btn.disabled = false; btn.textContent = '🎣 抛竿钓鱼';
-  _fishCasting = false;
-};
+  } catch (err) { console.error('game reward', err); }
+});
