@@ -8,6 +8,7 @@ const https = require('https');
 const url = require('url');
 const crypto = require('crypto');
 const { scanTools, getToolsDir } = require('./scanner');
+const { createGame, defaultState: defaultGameState } = require('./game');
 
 let mainWindow = null;
 let ballWindow = null;
@@ -52,6 +53,7 @@ let clipboardWatchEnabled = false;  // 隐私优先：默认不记录剪贴板�
 let noteWindow = null;              // 便签窗口
 let noteText = '';                  // 便签内容
 let mdWindow = null;                // Markdown 预览窗口
+let gameState = defaultGameState(); // 助手小游戏状态（钓鱼/闯关）
 let dailyData = { lastCheckin: '', streak: 0, tasks: {}, taskDate: '' };  // 签到与每日任务
 // 经济系统：金币 / 背包 / 体力 / 打工
 let coins = 100;                    // 金币
@@ -78,6 +80,11 @@ function loadSettings() {
     if (s.petRunMode) petRunMode = s.petRunMode;
     if (s.switchInterval) switchInterval = s.switchInterval;
     if (s.petBond && typeof s.petBond === 'object') petBond = s.petBond;
+    if (s.gameState && typeof s.gameState === 'object') {
+      gameState = Object.assign(defaultGameState(), s.gameState);
+      if (!gameState.fish) gameState.fish = defaultGameState().fish;
+      if (!gameState.adventure) gameState.adventure = defaultGameState().adventure;
+    }
     if (s.outfitFamilies && typeof s.outfitFamilies === 'object') Object.assign(OUTFIT_FAMILIES, s.outfitFamilies);
     if (s.desktopGroups && typeof s.desktopGroups === 'object') desktopGroups = s.desktopGroups;
     if (s.desktopItemMap && typeof s.desktopItemMap === 'object') desktopItemMap = s.desktopItemMap;
@@ -134,7 +141,7 @@ function saveSettings() {
     petTheme, uiTheme, petMode, live2dModel, live2dSize, followSpeed, eyeSpeed,
     followMouse: phys.follow, favorites, switchGroups, switchGroup, petRunMode,
     switchInterval, petGrowth, petBond, noteText, dailyData,
-    coins, inventory, workState, bagSlots, clipboardWatch: clipboardWatchEnabled,
+    coins, inventory, workState, gameState, bagSlots, clipboardWatch: clipboardWatchEnabled,
     outfitFamilies: OUTFIT_FAMILIES, customNames: MODEL_NAMES, desktopGroups, desktopItemMap, drawerStyle, drawerRoot, petFps,
     levelSystem: levelSystemKey, updateCommit, autoUpdateCheck, lastVersion
   })); } catch (e) {}
@@ -3421,6 +3428,27 @@ function openNoteWindow() {
 }
 
 ipcMain.handle('note-open', () => { openNoteWindow(); return { ok: true }; });
+
+// ---------------- 助手小游戏（钓鱼 / 闯关）----------------
+const game = createGame({
+  getState: () => gameState,
+  saveState: (s) => { gameState = s; saveSettings(); },
+  addCoins: (n) => { coins += n; _taskProgress.shop = (_taskProgress.shop || 0); },
+  addExp: (n) => { petGrowth.exp = (petGrowth.exp || 0) + n; const ns = stageForExp(petGrowth.exp); if (ns > petGrowth.level) petGrowth.level = ns; },
+  addAffection: (n) => { const st = petState(); st.affection = (st.affection || 0) + n; st.mood = Math.min(100, (st.mood || 60) + 3); },
+  getPetName: () => MODEL_NAMES[live2dModel] || live2dModel,
+  getPlayerPower: () => {
+    const st = petState();
+    return Math.round((petGrowth.level || 1) * 12 + (st.affection || 0) * 0.5 + 20);
+  },
+  rand: Math.random
+});
+ipcMain.handle('game-fish-state', () => game.fishState());
+ipcMain.handle('game-cast', () => game.cast());
+ipcMain.handle('game-feed-fish', (e, key) => game.feedFish(key));
+ipcMain.handle('game-adventure-state', () => game.adventureState());
+ipcMain.handle('game-battle', (e, n) => game.battle(n));
+ipcMain.handle('game-state', () => ({ coins, level: petGrowth.level, exp: Math.floor(petGrowth.exp || 0) }));
 
 // Markdown 预览器：独立窗口，marked + mermaid 离线渲染（随工具分发）
 function openMdWindow() {

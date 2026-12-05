@@ -575,3 +575,40 @@ body {
 .modal-box .tip { margin:0 0 12px; }
 .modal-path { padding:10px 12px; background:var(--accent-soft); border-radius:8px; font-size:12px; color:var(--text); margin-bottom:14px; word-break:break-all; }
 .modal-btns { display:flex; gap:10px; justify-content:flex-end; }
+
+/* ===== 助手小游戏：钓鱼乐园 / 闯关冒险 ===== */
+.fish-stage { position:relative; background:linear-gradient(180deg,#1e3a8a 0%,#3b82f6 45%,#60a5fa 100%); border-radius:12px; padding:18px; text-align:center; margin:12px 0; overflow:hidden; }
+.fish-scene { font-size:52px; line-height:1; margin-bottom:12px; position:relative; height:70px; }
+.fish-bobber { position:absolute; font-size:30px; left:50%; top:-10px; transform:translateX(-50%); animation:bob 1.2s ease-in-out infinite; }
+@keyframes bob { 0%,100%{ transform:translateX(-50%) translateY(0) } 50%{ transform:translateX(-50%) translateY(12px) } }
+.fish-cast { font-size:15px; padding:10px 26px; }
+.fish-cast:disabled { opacity:.6; cursor:wait; }
+.fish-result { min-height:30px; margin-top:12px; font-size:14px; color:#fff; font-weight:600; text-shadow:0 1px 3px rgba(0,0,0,.5); }
+.fish-result .new-tag { background:#eab308; color:#000; padding:1px 6px; border-radius:4px; font-size:11px; margin-left:6px; }
+.fish-summary, .adv-summary { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:12px 0; }
+.fish-stat-card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px; text-align:center; }
+.fish-stat-val { font-size:20px; font-weight:700; color:var(--accent); }
+.fish-stat-label { font-size:11px; color:var(--muted); margin-top:4px; }
+.fish-catalog { display:grid; grid-template-columns:repeat(auto-fill,minmax(110px,1fr)); gap:8px; margin-bottom:12px; }
+.fish-item { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:10px 6px; text-align:center; position:relative; }
+.fish-item.locked { opacity:.42; filter:grayscale(1); }
+.fish-item .fi-icon { font-size:28px; }
+.fish-item .fi-name { font-size:12px; font-weight:600; margin-top:4px; }
+.fish-item .fi-rarity { font-size:10px; margin-top:2px; }
+.fish-item .fi-count { position:absolute; top:4px; right:6px; font-size:10px; color:var(--muted); }
+.fish-bag { display:flex; flex-wrap:wrap; gap:8px; min-height:40px; }
+.fish-catch { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:8px 12px; cursor:pointer; font-size:13px; transition:transform .15s; }
+.fish-catch:hover { transform:translateY(-2px); border-color:var(--accent); }
+.fish-catch .cnt { color:var(--accent); font-weight:700; }
+.adv-levels { display:grid; gap:8px; margin:12px 0; }
+.adv-level { display:flex; align-items:center; gap:12px; background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px 14px; }
+.adv-level.cleared { border-color:#10b981; }
+.adv-level.locked { opacity:.5; }
+.adv-level .al-icon { font-size:26px; }
+.adv-level .al-info { flex:1; }
+.adv-level .al-name { font-size:13px; font-weight:600; }
+.adv-level .al-meta { font-size:11px; color:var(--muted); margin-top:3px; }
+.adv-level button { font-size:12px; }
+.adv-result { min-height:40px; margin-top:10px; padding:12px; border-radius:8px; font-size:13px; }
+.adv-result.win { background:rgba(16,185,129,.12); color:#059669; }
+.adv-result.lose { background:rgba(239,68,68,.12); color:#dc2626; }
