@@ -2909,14 +2909,26 @@ async function remoteVersionGet() {
   const rawMain = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/main/version.json`;
   const commitV = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_COMMIT}/version.json`;
   for (const u of [
-    rawV + '?t=' + Date.now(),          // 优先：分支最新（动态，永远读到最新版本）
-    rawMain + '?t=' + Date.now(),       // 兜底：main 分支
-    commitV,                             // 兜底：固定 commit（旧逻辑，可能读到旧版）
-    `https://cdn.gh-proxy.com/` + rawV,  // 兜底：代理
-    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@master/version.json?x=` + Math.random() // 最后：CDN（缓存严重）
+    // 优先：GitHub API（返回 base64 内容，几乎无缓存，最可靠）
+    `https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/contents/version.json?ref=${HUB_BRANCH}&t=` + Date.now(),
+    // 其次：github.com/raw 与 gh-proxy（同样无缓存）
+    `https://github.com/${HUB_OWNER}/${HUB_REPO}/raw/refs/heads/${HUB_BRANCH}/version.json?x=` + Date.now(),
+    `https://gh-proxy.com/` + rawV,
+    // 兜底：raw.githubusercontent.com 分支（有 CDN 缓存延迟，可能读到旧版）
+    rawV + '?t=' + Date.now(),
+    rawMain + '?t=' + Date.now(),
+    commitV,
+    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@master/version.json?x=` + Math.random()
   ]) {
     try {
-      const j = JSON.parse((await httpsGet(u, 25000)).toString('utf-8'));
+      const txt = (await httpsGet(u, 25000)).toString('utf-8');
+      let j;
+      if (u.includes('api.github.com/contents')) {
+        const meta = JSON.parse(txt);                       // API 返回 {content: base64}
+        j = JSON.parse(Buffer.from(meta.content, 'base64').toString('utf-8'));
+      } else {
+        j = JSON.parse(txt);
+      }
       if (j && j.version) return j.version;
     } catch (e) {}
   }
