@@ -2767,8 +2767,9 @@ async function toolCatalog() {
   _toolCatalog = j; _toolCatalogTs = Date.now();
   return j;
 }
-ipcMain.handle('toolmarket-list', async () => {
+ipcMain.handle('toolmarket-list', async (event, force) => {
   try {
+    if (force) { _toolCatalog = null; _toolCatalogTs = 0; _pkgCache.clear(); }
     const cat = await toolCatalog();
     const root = toolLocalRoot();
     const installed = new Set();
@@ -2796,7 +2797,8 @@ function unzipWithPowerShell(zipPath, destDir) {
     execFile('powershell', ['-NoProfile', '-Command', ps], { timeout: 300000 }, (err) => resolve(err ? err.message : null));
   });
 }
-async function ensureCategoryPackage(category, onProgress) {
+async function ensureCategoryPackage(category, onProgress, forceRefresh) {
+  if (forceRefresh) { _pkgCache.delete(category); _toolCatalog = null; _toolCatalogTs = 0; }
   if (_pkgCache.has(category)) {
     const p = _pkgCache.get(category);
     if (fs.existsSync(p)) return p;
@@ -2833,10 +2835,11 @@ async function ensureCategoryPackage(category, onProgress) {
 }
 ipcMain.handle('toolmarket-install', async (event, args) => {
   try {
-    const { category, dir, exe } = args || {};
+    const { category, dir, exe, force } = args || {};
     if (!category || !dir) return { error: '参数不全' };
     // 分类 zip 通道：下载→解压到临时→提取该工具目录（exe 走 zip 分发，不受 jsDelivr 屏蔽）
-    const pkg = await ensureCategoryPackage(category);
+    // force=更新已安装工具：清掉缓存强制拉最新包与最新清单
+    const pkg = await ensureCategoryPackage(category, null, !!force);
     const extractTo = path.join(os.tmpdir(), 'geekhub-pkg-x-' + Buffer.from(category + '/' + dir).toString('hex').slice(0, 40));
     fs.rmSync(extractTo, { recursive: true, force: true });
     fs.mkdirSync(extractTo, { recursive: true });

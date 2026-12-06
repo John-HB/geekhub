@@ -1149,10 +1149,10 @@ setInterval(() => {
 // ===== 工具市场：在线浏览 / 预览 / 安装 =====
 let _toolData = null;
 async function initToolMarket() {
-  if (_toolData) { renderToolMarket(); return; }
+  // 每次进入市场都强制拉最新清单（避免 30 分钟缓存 / CDN 旧数据导致看不到新版本）
   const box = $('#tm-list');
   box.innerHTML = '<div class="tm-empty">正在加载工具清单…</div>';
-  const r = await window.api.toolmarketList();
+  const r = await window.api.toolmarketList(true);
   if (r.error) { box.innerHTML = `<div class="tm-empty">加载失败：${r.error}</div>`; return; }
   _toolData = r;
   $('#tm-summary').textContent = `共 ${r.total} 个工具 · ${r.categories} 个分类 · 点击安装到本地`;
@@ -1185,7 +1185,7 @@ function renderToolMarket() {
       <div class="tm-desc">${t.description || '暂无说明'}</div>
       <div class="tm-btns">
         <button data-act="preview" data-c="${t.category}" data-d="${t.dir}">预览</button>
-        <button data-act="install" data-c="${t.category}" data-d="${t.dir}" data-e="${t.exe || ''}" class="${has ? 'installed' : ''}">${has ? '已安装' : '安装'}</button>
+        <button data-act="install" data-c="${t.category}" data-d="${t.dir}" data-e="${t.exe || ''}" class="${has ? 'installed' : ''}">${has ? '更新' : '安装'}</button>
         ${has ? `<button data-act="uninstall" data-c="${t.category}" data-d="${t.dir}" class="danger">卸载</button>` : ''}
       </div></div>`;
   }).join('');
@@ -1198,14 +1198,14 @@ function renderToolMarket() {
       if (r.error) return toast('预览失败：' + r.error);
       showToolPreview(c + ' / ' + d, r.md);
     } else if (act === 'install') {
-      if (b.classList.contains('installed')) return;
-      b.textContent = '安装中…'; b.disabled = true;
-      const r = await window.api.toolmarketInstall({ category: c, dir: d, exe: b.dataset.e });
+      const isUpdate = b.classList.contains('installed');
+      b.textContent = isUpdate ? '更新中…' : '安装中…'; b.disabled = true;
+      const r = await window.api.toolmarketInstall({ category: c, dir: d, exe: b.dataset.e, force: isUpdate });
       b.disabled = false;
-      if (r.error) { b.textContent = '安装'; return toast('安装失败：' + r.error); }
-      b.textContent = '已安装'; b.classList.add('installed');
-      _toolData.installed.push(c + '/' + d);
-      toast(`已安装：${d}（${r.files} 个文件）`);
+      if (r.error) { b.textContent = isUpdate ? '更新' : '安装'; return toast((isUpdate ? '更新' : '安装') + '失败：' + r.error); }
+      b.textContent = '更新'; b.classList.add('installed');
+      if (!isUpdate) _toolData.installed.push(c + '/' + d);
+      toast(`${isUpdate ? '已更新' : '已安装'}：${d}（${r.files} 个文件）`);
       renderToolMarket();
     } else if (act === 'uninstall') {
       // 两步确认防误触

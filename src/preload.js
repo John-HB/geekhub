@@ -78,7 +78,7 @@ contextBridge.exposeInMainWorld('api', {
   favToggle: (name) => ipcRenderer.invoke('fav-toggle', name),
   growth: () => ipcRenderer.invoke('growth'),
   setLevelSystem: (key) => ipcRenderer.invoke('set-level-system', key),
-  toolmarketList: () => ipcRenderer.invoke('toolmarket-list'),
+  toolmarketList: (force) => ipcRenderer.invoke('toolmarket-list', force),
   toolmarketPreview: (args) => ipcRenderer.invoke('toolmarket-preview', args),
   toolmarketInstall: (args) => ipcRenderer.invoke('toolmarket-install', args),
   toolmarketUninstall: (args) => ipcRenderer.invoke('toolmarket-uninstall', args),

@@ -21,3 +21,5 @@ Thumbs.db
 # Python
 __pycache__/
 *.pyc
+.builder-tools/
+tools/
