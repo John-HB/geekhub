@@ -2852,6 +2852,7 @@ ipcMain.handle('toolmarket-install', async (event, args) => {
       const files = JSON.parse(buf.toString('utf-8'));
       if (!Array.isArray(files)) throw new Error('无法读取工具文件列表');
       const dst = path.join(toolLocalRoot(), category, dir);
+      killToolProcesses(dst);   // 覆盖前先结束正在运行的工具
       fs.mkdirSync(dst, { recursive: true });
       let n = 0;
       for (const f of files) {
@@ -2866,6 +2867,7 @@ ipcMain.handle('toolmarket-install', async (event, args) => {
     }
     // zip 内 = <分类>/<工具>/... → 拷贝到 tools 根
     const dst = path.join(toolLocalRoot(), category, dir);
+    killToolProcesses(dst);   // 覆盖前先结束正在运行的工具，避免 EPERM
     fs.rmSync(dst, { recursive: true, force: true });
     fs.mkdirSync(path.dirname(dst), { recursive: true });
     fs.cpSync(src, dst, { recursive: true });
@@ -2875,10 +2877,28 @@ ipcMain.handle('toolmarket-install', async (event, args) => {
     return { ok: true, files: n, path: dst };
   } catch (e) { return { error: e.message }; }
 });
+// 结束工具目录下所有正在运行的 exe 进程（否则 Windows 锁文件，删除/覆盖会 EPERM）
+function killToolProcesses(toolDir) {
+  try {
+    const exes = [];
+    const walk = d => fs.readdirSync(d, { withFileTypes: true }).forEach(e => {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.toLowerCase().endsWith('.exe')) exes.push(e.name);
+    });
+    if (fs.existsSync(toolDir)) walk(toolDir);
+    const { execFileSync } = require('child_process');
+    for (const exe of exes) {
+      try { execFileSync('taskkill', ['/F', '/IM', exe], { stdio: 'ignore', timeout: 5000 }); } catch (e) {}
+    }
+    if (exes.length) { try { execFileSync('ping', ['-n', '1', '127.0.0.1'], { stdio: 'ignore' }); } catch (e) {} }
+  } catch (e) {}
+}
 ipcMain.handle('toolmarket-uninstall', async (event, args) => {
   try {
     const { category, dir } = args || {};
     const dst = path.join(toolLocalRoot(), category, dir);
+    killToolProcesses(dst);
     if (fs.existsSync(dst)) fs.rmSync(dst, { recursive: true, force: true });
     try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('tools-changed'); } catch (e) {}
     return { ok: true };
