@@ -2398,8 +2398,13 @@ async function categoryMetaMap() {
   if (_catMetaCache) return _catMetaCache;
   try {
     let j = null;
-    for (const u of [TOOL_REPO_CDN + 'catalog.json', TOOL_REPO_RAW + 'catalog.json']) {
-      try { j = JSON.parse((await httpsGet(u, 30000)).toString('utf-8')); if (j && j.catalog) break; } catch (e) {}
+    for (const u of [TOOL_REPO_CDN + 'catalog.json', TOOL_REPO_RAW + 'catalog.json', TOOL_REPO_API + 'catalog.json']) {
+      try {
+        const buf = await httpsGet(u, 30000);
+        let txt = buf.toString('utf-8');
+        if (u.startsWith(TOOL_REPO_API)) { const o = JSON.parse(txt); if (o.content) txt = Buffer.from(o.content.replace(/\s/g, ''), 'base64').toString('utf-8'); }
+        j = JSON.parse(txt); if (j && j.catalog) break;
+      } catch (e) {}
     }
     if (!j || !Array.isArray(j.catalog)) throw new Error('无 catalog');
     _catMetaCache = {};
@@ -2809,20 +2814,47 @@ function toolLocalRoot() {
   // 开发模式写到源码 tools/；打包模式写到 exe 同级 resources/tools/
   return app.isPackaged ? path.join(process.resourcesPath, 'tools') : path.join(__dirname, 'tools');
 }
-// 通过 GitHub API 取仓库文件内容（raw.githubusercontent 常连不上，API 更稳）
+// 多通道取仓库文件内容（清单/说明等小文件）：API → CDN → raw。
+// 之前只走 API：API 匿名限流（每 IP 每小时 60 次）或被代理拦截时直接 403，工具市场整体瘫痪。
 async function toolFile(pathInRepo) {
-  const buf = await httpsGet(TOOL_REPO_API + encodeURI(pathInRepo), 30000);
-  const j = JSON.parse(buf.toString('utf-8'));
-  if (j.content === undefined) throw new Error(j.message || '文件不存在');
-  return Buffer.from(j.content.replace(/\s/g, ''), 'base64');
+  const enc = encodeURI(pathInRepo);
+  const errs = [];
+  // 1) GitHub contents API：内容永远最新（小文件直接 base64，大文件走 blob sha）
+  try {
+    const j = JSON.parse((await httpsGet(TOOL_REPO_API + enc, 30000)).toString('utf-8'));
+    if (j.content) return Buffer.from(j.content.replace(/\s/g, ''), 'base64');
+    if (j.sha) {
+      const b = JSON.parse((await httpsGet('https://api.github.com/repos/John-HB/geekhub-tools/git/blobs/' + j.sha, 180000)).toString('utf-8'));
+      if (b.content) return Buffer.from(b.content.replace(/\s/g, ''), 'base64');
+    }
+    errs.push('API:' + (j.message || '空'));
+  } catch (e) { errs.push('API:' + e.message); }
+  // 2) jsdelivr CDN
+  try { return await httpsGet(TOOL_REPO_CDN + enc, 60000); } catch (e) { errs.push('CDN:' + e.message); }
+  // 3) raw.githubusercontent
+  try { return await httpsGet(TOOL_REPO_RAW + enc, 30000); } catch (e) { errs.push('raw:' + e.message); }
+  throw new Error('GitHub 各通道均失败（API 可能限流：每 IP 每小时 60 次）[' + errs.join(' | ') + ']');
 }
 async function toolCatalog() {
   if (_toolCatalog && Date.now() - _toolCatalogTs < 1800000) return _toolCatalog;
-  const buf = await toolFile('catalog.json');
-  const j = JSON.parse(buf.toString('utf-8'));
-  if (!j || !Array.isArray(j.catalog)) throw new Error('工具清单格式异常');
-  _toolCatalog = j; _toolCatalogTs = Date.now();
-  return j;
+  const cachePath = path.join(app.getPath('userData'), 'tool-catalog-cache.json');
+  try {
+    const buf = await toolFile('catalog.json');
+    const j = JSON.parse(buf.toString('utf-8'));
+    if (!j || !Array.isArray(j.catalog)) throw new Error('工具清单格式异常');
+    _toolCatalog = j; _toolCatalogTs = Date.now();
+    try { fs.writeFileSync(cachePath, buf); } catch (e) {}   // 存磁盘，断网/限流时兜底
+    return j;
+  } catch (e) {
+    // 全通道失败：用上次成功下载的清单缓存，保证市场还能打开
+    try {
+      if (fs.existsSync(cachePath)) {
+        const j = JSON.parse(fs.readFileSync(cachePath, 'utf-8'));
+        if (j && Array.isArray(j.catalog)) { _toolCatalog = j; _toolCatalogTs = Date.now(); return j; }
+      }
+    } catch (e2) {}
+    throw e;
+  }
 }
 ipcMain.handle('toolmarket-list', async (event, force) => {
   try {

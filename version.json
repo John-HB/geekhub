@@ -1,6 +1,6 @@
 {
-  "version": "1.1.16",
+  "version": "1.1.17",
   "name": "GeekHub",
-  "notes": "修复模型市场403：CDN超限改用GitHub API多通道下载，列表API限流用tree兜底",
+  "notes": "修复工具市场403：清单下载改多通道（API→CDN→raw），失败时用本地缓存兜底",
   "commit": ""
 }
