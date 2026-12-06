@@ -1,6 +1,6 @@
 {
-  "version": "1.1.15",
+  "version": "1.1.16",
   "name": "GeekHub",
-  "notes": "工具更新提示：卡片显示有更新徽章，详情面板一键升级",
+  "notes": "修复模型市场403：CDN超限改用GitHub API多通道下载，列表API限流用tree兜底",
   "commit": ""
 }

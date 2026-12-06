@@ -1149,6 +1149,30 @@ const MODEL_SOURCES = [
 ];
 const GH_API = 'https://api.github.com/repos/Eikanya/live2d-model/contents/';
 const GH_CDN = 'https://cdn.jsdelivr.net/gh/Eikanya/live2d-model@master/';
+const GH_RAW = 'https://raw.githubusercontent.com/Eikanya/live2d-model/master/';
+// 多通道取模型文件：CDN 对该仓库返回 403（超 50MB 限制），API 可用。
+// 顺序：raw → API contents（base64）→ CDN 兜底。任一成功即可。
+async function modelFileFetch(pathInRepo, timeout) {
+  const enc = encodeURI(pathInRepo);
+  const urls = [GH_RAW + enc, GH_API + enc, GH_CDN + enc];
+  for (const u of urls) {
+    try {
+      const buf = await httpsGet(u, timeout || 90000);
+      if (buf && buf.length) {
+        // API 返回的是 JSON（含 base64 content），需解包
+        if (u.startsWith(GH_API)) {
+          try {
+            const j = JSON.parse(buf.toString('utf-8'));
+            if (j && j.content) return Buffer.from(j.content.replace(/\s/g, ''), 'base64');
+            continue;
+          } catch (e) { continue; }
+        }
+        return buf;
+      }
+    } catch (e) {}
+  }
+  return null;
+}
 let _marketCache = { key: null, items: [], ts: 0 };
 function httpsGet(target, timeout) {
   // 用 Electron net：自动走 Windows 系统代理（Node 的 https 模块不走代理，国内网络下
@@ -1299,6 +1323,21 @@ async function marketList(sourceKey) {
     return items.filter(e => e.type === 'dir' && !e.name.endsWith('_hx'))
       .map(e => ({ name: e.name, alias: src.prefix + e.name, key: src.key }));
   } catch (e) {
+    // API 403（匿名限流 60次/小时）时，用 git tree API 兜底列目录
+    try {
+      const treeBuf = await httpsGet('https://api.github.com/repos/Eikanya/live2d-model/git/trees/master?recursive=1', 60000);
+      const tree = JSON.parse(treeBuf.toString('utf-8'));
+      const prefix = src.path.replace(/\/$/, '') + '/';
+      const names = new Set();
+      for (const t of (tree.tree || [])) {
+        if (t.type !== 'tree' || !t.path.startsWith(prefix)) continue;
+        const rest = t.path.slice(prefix.length);
+        if (!rest || rest.includes('/')) continue;
+        if (rest.endsWith('_hx')) continue;
+        names.add(rest);
+      }
+      if (names.size) return [...names].sort().map(n => ({ name: n, alias: src.prefix + n, key: src.key }));
+    } catch (e2) {}
     return { error: e.message };
   }
 }
@@ -1325,7 +1364,7 @@ async function downloadModel(sourceKey, dirName, alias, progressCb) {
   let jname = null, j = null;
   for (const cand of ['model.model.json', '.model.json', dirName + '.model.json', 'model.json']) {
     try {
-      const buf = await httpsGet(GH_CDN + encodeURI(base + cand), 30000);
+      const buf = await modelFileFetch(base + cand, 30000);
       const parsed = JSON.parse(buf.toString('utf-8'));
       if (refsFromJson(parsed).length) { jname = cand; j = parsed; break; }
     } catch (e) {}
@@ -1340,7 +1379,7 @@ async function downloadModel(sourceKey, dirName, alias, progressCb) {
     const local = path.join(dst, rel.replace(/\//g, path.sep));
     if (fs.existsSync(local) && fs.statSync(local).size > 0) { done++; continue; }
     try {
-      const buf = await httpsGet(GH_CDN + encodeURI(base + rel), 90000);
+      const buf = await modelFileFetch(base + rel, 90000);
       fs.mkdirSync(path.dirname(local), { recursive: true });
       fs.writeFileSync(local, buf);
     } catch (e) {}
