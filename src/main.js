@@ -2829,10 +2829,12 @@ async function toolFile(pathInRepo) {
     }
     errs.push('API:' + (j.message || '空'));
   } catch (e) { errs.push('API:' + e.message); }
-  // 2) jsdelivr CDN
-  try { return await httpsGet(TOOL_REPO_CDN + enc, 60000); } catch (e) { errs.push('CDN:' + e.message); }
-  // 3) raw.githubusercontent
+  // 2) github.com/raw 重定向（实时无缓存，且可能绕过对 raw.githubusercontent / api 的代理拦截）
+  try { return await httpsGet('https://github.com/John-HB/geekhub-tools/raw/refs/heads/main/' + enc, 60000); } catch (e) { errs.push('gh-raw:' + e.message); }
+  // 3) raw.githubusercontent（实时无缓存）
   try { return await httpsGet(TOOL_REPO_RAW + enc, 30000); } catch (e) { errs.push('raw:' + e.message); }
+  // 4) jsdelivr CDN（最后才用：对分支内容有最长 12 小时缓存，可能拿到旧清单）
+  try { return await httpsGet(TOOL_REPO_CDN + enc, 60000); } catch (e) { errs.push('CDN:' + e.message); }
   throw new Error('GitHub 各通道均失败（API 可能限流：每 IP 每小时 60 次）[' + errs.join(' | ') + ']');
 }
 async function toolCatalog() {
@@ -2908,9 +2910,9 @@ async function ensureCategoryPackage(category, onProgress, forceRefresh) {
       if (b.content) buf = Buffer.from(b.content.replace(/\s/g, ''), 'base64');
     }
   } catch (e) {}
-  // 回退：Raw（也可能有短缓存）→ CDN（缓存最久，最后才用）
+  // 回退：github.com/raw（实时）→ Raw → CDN（缓存最久，最后才用）
   if (!buf) {
-    for (const u of [TOOL_REPO_RAW + enc, 'https://cdn.jsdelivr.net/gh/John-HB/geekhub-tools@main/' + enc]) {
+    for (const u of ['https://github.com/John-HB/geekhub-tools/raw/refs/heads/main/' + enc, TOOL_REPO_RAW + enc, 'https://cdn.jsdelivr.net/gh/John-HB/geekhub-tools@main/' + enc]) {
       try { buf = await httpsGet(u, 600000); if (buf && buf.length > 0) break; } catch (e) {}
     }
   }

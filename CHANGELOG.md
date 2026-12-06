@@ -2,6 +2,12 @@
 
 记录 GeekHub 的每次功能修改。软件内「设置 → 软件更新」可增量拉取代码更新；Releases 页提供基础包与在线安装器。
 
+## v1.1.18 — 工具清单实时性修复
+
+- 新工具发布后市场看不到：jsdelivr CDN 对分支内容有最长 12 小时缓存，设备可能拿到旧清单
+- 下载通道重排：GitHub API（实时）→ github.com/raw（实时，可绕过部分代理拦截）→ raw.githubusercontent（实时）→ jsdelivr CDN（最后兜底）
+- 分类包下载的回退通道同样加入 github.com/raw
+
 ## v1.1.17 — 修复工具市场 403
 
 - 工具清单下载原先只走 GitHub API 一个通道，API 限流（每 IP 每小时 60 次）或被代理拦截时直接 403，工具市场整体打不开

@@ -1,6 +1,6 @@
 {
-  "version": "1.1.17",
+  "version": "1.1.18",
   "name": "GeekHub",
-  "notes": "修复工具市场403：清单下载改多通道（API→CDN→raw），失败时用本地缓存兜底",
+  "notes": "工具清单下载通道重排：github.com/raw 优先于 jsdelivr，避免 CDN 12小时缓存导致市场显示旧清单",
   "commit": ""
 }
