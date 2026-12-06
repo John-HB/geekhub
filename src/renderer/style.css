@@ -128,6 +128,8 @@ body {
   padding: 3px 8px; border-radius: 5px; background: #2a3448; color: var(--muted);
 }
 .card-badge.warn { background: rgba(255,93,93,.15); color: var(--danger); }
+.card-badge.update { background: rgba(230,126,34,.2); color: #ffa940; font-weight: 600; }
+.tool-card:has(.card-badge.update) { border-color: rgba(230,126,34,.5); }
 
 /* 详情面板 */
 .detail {

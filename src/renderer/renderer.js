@@ -119,7 +119,8 @@ function renderGrid() {
     const card = document.createElement('div');
     const bad = !tool.hasMd || !tool.exe;
     card.className = 'tool-card' + (bad ? ' error' : '') + (selectedTool && selectedTool.id === tool.id ? ' selected' : '');
-    const badge = tool.exeMismatch ? '<span class="card-badge warn">exe 名不符</span>'
+    const badge = tool.updateAvailable ? `<span class="card-badge update">● 有更新 v${tool.remoteVersion || '?'}</span>`
+      : tool.exeMismatch ? '<span class="card-badge warn">exe 名不符</span>'
       : !tool.exe ? '<span class="card-badge warn">缺 exe</span>'
       : !tool.hasMd ? '<span class="card-badge warn">缺说明</span>' : '';
     card.innerHTML = `${badge}
@@ -144,6 +145,11 @@ function showDetail(tool) {
   const btn = $('#btn-launch');
   btn.disabled = !tool.exe;
   btn.textContent = tool.exe ? '▶ 启动工具' : '无可启动的 exe';
+  const updBtn = $('#btn-update-tool');
+  if (updBtn) {
+    updBtn.classList.toggle('hidden', !tool.updateAvailable);
+    if (tool.updateAvailable) updBtn.textContent = `⬆ 有更新 v${tool.remoteVersion || '?'}，点此升级`;
+  }
   document.querySelectorAll('.tool-card').forEach(c => c.classList.remove('selected'));
   renderGrid();
 }
@@ -187,6 +193,18 @@ $('#search-clear').onclick = () => {
 $('#btn-refresh').onclick = refresh;
 $('#detail-close').onclick = () => { $('#detail').classList.add('hidden'); selectedTool = null; renderGrid(); };
 $('#btn-launch').onclick = launch;
+// 升级已安装工具：走工具市场安装通道（force=清缓存拉最新），保留用户数据目录
+const _upb = $('#btn-update-tool');
+if (_upb) _upb.onclick = async () => {
+  if (!selectedTool) return;
+  const t = selectedTool;
+  _upb.disabled = true; _upb.textContent = '升级中…';
+  const r = await window.api.toolmarketInstall({ category: t.category, dir: t.folder, exe: '', force: true });
+  _upb.disabled = false;
+  if (r.error) { _upb.textContent = '升级失败，重试'; return toast('升级失败：' + r.error, true); }
+  toast(`已升级 ${t.name} 到 v${t.remoteVersion || '最新'}`);
+  await refresh();
+};
 $('#btn-open-dir').onclick = () => { if (selectedTool) window.api.openFolder(selectedTool.dir); };
 // 卸载本地工具：两步确认防误触，删除 tools/<分类>/<工具>/ 整个目录
 const _ub = $('#btn-uninstall-tool');

@@ -2370,6 +2370,24 @@ async function categoryMetaMap() {
 }
 ipcMain.handle('scan', async () => {
   const r = scanTools(getToolsDir());
+  // 检查已安装工具是否有新版本：对比本地 tool.md 的 version 与远端 catalog 的 version
+  try {
+    const remote = await toolCatalog();
+    const rv = new Map();
+    for (const c of remote.catalog || []) for (const t of c.tools || []) rv.set(c.category + '/' + t.dir, t.version || '1.0.0');
+    const verNum = v => String(v || '0').split('.').map(x => parseInt(x, 10) || 0);
+    for (const c of r.categories || []) for (const t of c.tools || []) {
+      const remoteV = rv.get(t.id);
+      t.remoteVersion = remoteV || '';
+      t.updateAvailable = false;
+      if (!remoteV || !t.version) continue;
+      const a = verNum(t.version), b = verNum(remoteV);
+      for (let i = 0; i < 3; i++) {
+        if (b[i] > a[i]) { t.updateAvailable = true; break; }
+        if (b[i] < a[i]) break;
+      }
+    }
+  } catch (e) {}
   // 分类图标兜底：本地缺 category.md（如从工具市场装/卸载后）时用线上 catalog 补全
   const meta = await categoryMetaMap();
   for (const c of r.categories || []) {
