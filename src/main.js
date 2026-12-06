@@ -2809,22 +2809,21 @@ async function ensureCategoryPackage(category, onProgress, forceRefresh) {
   const pkgPath = (meta && meta.package) || ('packages/' + category + '.zip');
   const enc = encodeURI(pkgPath);
   let buf = null;
-  for (const u of [
-    'https://cdn.jsdelivr.net/gh/John-HB/geekhub-tools@main/' + enc,
-    TOOL_REPO_RAW + enc
-  ]) {
-    try { buf = await httpsGet(u, 600000); if (buf && buf.length > 0) break; } catch (e) {}
-  }
+  // 优先 GitHub API 直连（拿 blob sha → 内容永远最新，不受 CDN 缓存影响）
+  // 之前先走 jsdelivr CDN，导致更新工具时拿到的还是缓存里的旧 zip。
+  try {
+    const j = JSON.parse((await httpsGet(TOOL_REPO_API + enc, 60000)).toString('utf-8'));
+    if (j.content) buf = Buffer.from(j.content.replace(/\s/g, ''), 'base64');
+    else if (j.sha) {
+      const b = JSON.parse((await httpsGet('https://api.github.com/repos/John-HB/geekhub-tools/git/blobs/' + j.sha, 300000)).toString('utf-8'));
+      if (b.content) buf = Buffer.from(b.content.replace(/\s/g, ''), 'base64');
+    }
+  } catch (e) {}
+  // 回退：Raw（也可能有短缓存）→ CDN（缓存最久，最后才用）
   if (!buf) {
-    // 兜底：API blob（大文件走 sha）
-    try {
-      const j = JSON.parse((await httpsGet(TOOL_REPO_API + enc, 60000)).toString('utf-8'));
-      if (j.content) buf = Buffer.from(j.content.replace(/\s/g, ''), 'base64');
-      else if (j.sha) {
-        const b = JSON.parse((await httpsGet('https://api.github.com/repos/John-HB/geekhub-tools/git/blobs/' + j.sha, 300000)).toString('utf-8'));
-        if (b.content) buf = Buffer.from(b.content.replace(/\s/g, ''), 'base64');
-      }
-    } catch (e) {}
+    for (const u of [TOOL_REPO_RAW + enc, 'https://cdn.jsdelivr.net/gh/John-HB/geekhub-tools@main/' + enc]) {
+      try { buf = await httpsGet(u, 600000); if (buf && buf.length > 0) break; } catch (e) {}
+    }
   }
   if (!buf) throw new Error('分类包下载失败: ' + category);
   const tmp = path.join(os.tmpdir(), 'geekhub-pkg-' + Buffer.from(category).toString('hex').slice(0, 40) + '.zip');
