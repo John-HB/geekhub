@@ -1,6 +1,6 @@
 {
-  "version": "1.1.19",
+  "version": "1.1.20",
   "name": "GeekHub",
-  "notes": "新增AI对话助手(通用API+三入口+桌面感知+工具调用)",
+  "notes": "修复AI助手API请求超时(HTTPS端口写错)",
   "commit": ""
 }

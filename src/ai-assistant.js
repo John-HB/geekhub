@@ -108,7 +108,7 @@ function createAssistant(ctx) {
       const path = (u.pathname.replace(/\/$/, '') || '') + '/chat/completions' + u.search;
       const req = mod.request({
         hostname: u.hostname,
-        port: u.port || (isHttps ? 445 : 80),
+        port: u.port || (isHttps ? 443 : 80),
         path,
         method: 'POST',
         headers: {
