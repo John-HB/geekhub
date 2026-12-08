@@ -23,7 +23,7 @@ const TOOLS = [
       description: '按名称打开 GeekHub 里的独立窗口、页面或工具市场里的工具。用户说"打开XX"时必须调用此工具，不要只回话说打不开。',
       parameters: {
         type: 'object',
-        properties: { name: { type: 'string', description: '支持：待办事项、便签、Markdown预览器、AI助手、屏幕标注、系统监控、工具市场、模型市场、工具类、桌面整理、设置、像素寻宝、成长档案、角色管理、金币商店、背包、装扮评分、打工中心、助手系统，以及工具市场里任意工具名' } },
+        properties: { name: { type: 'string', description: '支持：待办事项、便签、Markdown预览器、AI助手、屏幕标注、系统监控、工具商店、模型市场、我的工具、桌面整理、设置、像素寻宝、成长档案、角色管理、金币商店、背包、装扮评分、打工中心、桌面助手，以及工具商店里任意工具名' } },
         required: ['name']
       }
     }
@@ -91,33 +91,60 @@ const TOOLS = [
 
 function createAssistant(ctx) {
   // ctx: { getConfig, saveConfig, getMemory, setMemory, deleteMemory, getStatus, execTool, onAction }
-  const history = [];  // {role, content} 会话历史（不持久化，重启清空）
+  const history = [];  // {role, content, tool_calls?} 会话历史（不持久化，重启清空）
   const MAX_HISTORY = 40;
 
-  function apiRequest(payload, timeoutMs = 60000) {
+  // 解析并规范化 baseUrl，返回 { protocol, hostname, port, pathname, search, isHttps }
+  function parseBaseUrl(raw) {
+    let urlStr = String(raw || '').trim();
+    if (!urlStr) return null;
+    // 用户可能漏掉协议，自动补 https://
+    if (!/^https?:\/\//i.test(urlStr)) urlStr = 'https://' + urlStr;
+    let u;
+    try { u = new URL(urlStr); } catch (e) { return null; }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    // 去掉末尾斜杠
+    const pathname = u.pathname.replace(/\/+$/, '');
+    return {
+      isHttps: u.protocol === 'https:',
+      hostname: u.hostname,
+      port: u.port || (u.protocol === 'https:' ? 443 : 80),
+      pathname,
+      search: u.search || ''
+    };
+  }
+
+  // 拼出某个端点的完整 path：base 已含 /v1 就用它，否则补 /v1；再拼 endpoint
+  function buildEndpointPath(base, endpoint) {
+    let path = base.pathname || '';
+    // 若 base 里已经包含 /chat/completions 或 /models 之类完整端点，就直接用它，避免重复拼接
+    if (endpoint === '/chat/completions' && /\/chat\/completions$/.test(path)) return path + base.search;
+    if (endpoint === '/models' && /\/models$/.test(path)) return path + base.search;
+    // 没有 /v1 结尾则补上（OpenAI 兼容惯例）
+    if (!/\/v1$/.test(path)) path += '/v1';
+    return path + endpoint + base.search;
+  }
+
+  // 通用 HTTP 请求封装
+  function rawRequest({ base, method, path, body, headers = {}, timeoutMs = 60000 }) {
     return new Promise((resolve, reject) => {
-      const cfg = ctx.getConfig();
-      if (!cfg.baseUrl || !cfg.apiKey || !cfg.model) {
-        return reject(new Error('请先在「AI 助手 → 设置」里填写 API 地址、密钥和模型名'));
-      }
-      let u;
-      try { u = new URL(cfg.baseUrl); } catch (e) { return reject(new Error('API 地址格式不对')); }
-      const isHttps = u.protocol === 'https:';
-      const mod = isHttps ? https : http;
-      const body = JSON.stringify(payload);
-      const path = (u.pathname.replace(/\/$/, '') || '') + '/chat/completions' + u.search;
-      const req = mod.request({
-        hostname: u.hostname,
-        port: u.port || (isHttps ? 443 : 80),
+      const mod = base.isHttps ? https : http;
+      const opts = {
+        hostname: base.hostname,
+        port: base.port,
         path,
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ' + cfg.apiKey,
-          'Content-Length': Buffer.byteLength(body)
-        },
+        method,
+        headers: Object.assign({
+          'Authorization': 'Bearer ' + ctx.getConfig().apiKey,
+          'Accept': 'application/json'
+        }, headers),
         timeout: timeoutMs
-      }, (res) => {
+      };
+      if (body != null) {
+        opts.headers['Content-Type'] = 'application/json';
+        opts.headers['Content-Length'] = Buffer.byteLength(body);
+      }
+      const req = mod.request(opts, (res) => {
         const chunks = [];
         res.on('data', c => chunks.push(c));
         res.on('end', () => {
@@ -125,16 +152,46 @@ function createAssistant(ctx) {
           if (res.statusCode < 200 || res.statusCode >= 300) {
             let msg = text.slice(0, 300);
             try { const j = JSON.parse(text); msg = (j.error && (j.error.message || j.error)) || msg; } catch (e) {}
-            return reject(new Error(`API ${res.statusCode}: ${msg}`));
+            return reject({ statusCode: res.statusCode, message: msg, raw: text });
           }
           try { resolve(JSON.parse(text)); } catch (e) { reject(new Error('API 返回的不是合法 JSON: ' + text.slice(0, 200))); }
         });
       });
-      req.on('timeout', () => { req.destroy(); reject(new Error('API 请求超时')); });
+      req.on('timeout', () => { req.destroy(); reject(new Error('API 请求超时，请检查网络或换个更快的模型')); });
       req.on('error', e => reject(e));
-      req.write(body);
+      if (body != null) req.write(body);
       req.end();
     });
+  }
+
+  // 把底层错误翻译成对用户友好的中文
+  function friendlyError(err) {
+    if (err && err.statusCode) {
+      switch (err.statusCode) {
+        case 401: return 'API Key 无效或没有权限（401），请检查密钥';
+        case 403: return '访问被拒绝（403），可能是 Key 无此模型权限';
+        case 404: return '接口地址不对（404），请确认 API 地址是否填到 /v1';
+        case 429: return '请求太频繁或额度不足（429），请稍后再试';
+        case 500: case 502: case 503: return 'AI 服务端出错（' + err.statusCode + '），请稍后重试';
+        default: return 'AI 接口返回错误（' + err.statusCode + '）：' + (err.message || '');
+      }
+    }
+    if (err && /timeout|超时/i.test(err.message || '')) return '请求超时，请检查网络连接';
+    if (err && /ECONNREFUSED|ENOTFOUND|EAI_AGAIN|getaddrinfo/i.test(err.message || '')) return '连不上 API 服务器，请检查地址和网络';
+    return (err && err.message) || '未知错误';
+  }
+
+  function apiRequest(payload, timeoutMs = 60000) {
+    return Promise.resolve().then(() => {
+      const cfg = ctx.getConfig();
+      if (!cfg.baseUrl || !cfg.apiKey || !cfg.model) {
+        throw new Error('请先在「AI 助手 → 设置」里填写 API 地址、密钥和模型名');
+      }
+      const base = parseBaseUrl(cfg.baseUrl);
+      if (!base) throw new Error('API 地址格式不对，请检查是否填到 /v1');
+      const path = buildEndpointPath(base, '/chat/completions');
+      return rawRequest({ base, method: 'POST', path, body: JSON.stringify(payload), timeoutMs });
+    }).catch(e => { throw new Error(friendlyError(e)); });
   }
 
   function buildSystemPrompt() {
@@ -182,10 +239,13 @@ ${cfg.systemPrompt || ''}`;
   // 主对话入口
   async function chat(userText) {
     if (!userText || !String(userText).trim()) return { ok: false, error: '说点什么吧～' };
+    const cfg = ctx.getConfig();
+    // 快照本轮开始前的历史长度，出错时回滚到这一点，避免半截工具调用污染后续对话
+    const histStart = history.length;
     history.push({ role: 'user', content: String(userText) });
     if (history.length > MAX_HISTORY) history.splice(0, history.length - MAX_HISTORY);
 
-    const cfg = ctx.getConfig();
+    // messages 在 history 基础上构建，工具调用的中间消息不写回 history（保持 history 只含 user/assistant 纯文本）
     const messages = [{ role: 'system', content: buildSystemPrompt() }, ...history];
 
     try {
@@ -206,10 +266,11 @@ ${cfg.systemPrompt || ''}`;
 
       const answer = (choice && choice.message && choice.message.content) || '（嗯…我一时不知道说什么）';
       history.push({ role: 'assistant', content: answer });
+      if (history.length > MAX_HISTORY) history.splice(0, history.length - MAX_HISTORY);
       return { ok: true, answer, usage: resp.usage };
     } catch (e) {
-      // 出错时把用户这条移除，避免污染历史
-      history.pop();
+      // 出错时把本轮新增的记录全部回滚，避免污染历史
+      history.length = histStart;
       return { ok: false, error: e.message };
     }
   }
@@ -218,54 +279,39 @@ ${cfg.systemPrompt || ''}`;
   function getHistory() { return history.slice(); }
   function testConfig() {
     return apiRequest({ model: ctx.getConfig().model, messages: [{ role: 'user', content: '回复" ok "两个字母即可' }], max_tokens: 10 }, 20000)
-      .then(r => ({ ok: true, reply: r.choices[0].message.content }))
+      .then(r => {
+        const content = r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content;
+        if (!content) return { ok: false, error: '接口返回为空，请检查模型名是否正确' };
+        return { ok: true, reply: content };
+      })
       .catch(e => ({ ok: false, error: e.message }));
   }
 
   // 从 API 拉取可用模型列表（OpenAI 兼容 /models 端点）
   // cfgOverride 允许先保存用户刚输入但还没点"保存"的 URL/Key
-  function listModels(cfgOverride) {
-    return new Promise((resolve) => {
+  async function listModels(cfgOverride) {
+    try {
       const cfg = Object.assign({}, ctx.getConfig(), cfgOverride || {});
       if (!cfg.baseUrl || !cfg.apiKey) {
-        return resolve({ ok: false, error: '请先填写 API 地址和 Key' });
+        return { ok: false, error: '请先填写 API 地址和 Key' };
       }
-      let u;
-      try { u = new URL(cfg.baseUrl); } catch (e) { return resolve({ ok: false, error: 'API 地址格式不对' }); }
-      const isHttps = u.protocol === 'https:';
-      const mod = isHttps ? https : http;
-      // /v1 结尾 → /v1/models；没有 /v1 → 补 /v1/models（OpenAI 兼容惯例）
-      let base = u.pathname.replace(/\/+$/, '');
-      if (!base.endsWith('/v1')) base += '/v1';
-      const path = base + '/models' + u.search;
-      const req = mod.request({
-        hostname: u.hostname,
-        port: u.port || (isHttps ? 443 : 80),
-        path,
-        method: 'GET',
-        headers: { 'Authorization': 'Bearer ' + cfg.apiKey, 'Accept': 'application/json' },
-        timeout: 20000
-      }, (res) => {
-        const chunks = [];
-        res.on('data', c => chunks.push(c));
-        res.on('end', () => {
-          const text = Buffer.concat(chunks).toString('utf-8');
-          if (res.statusCode < 200 || res.statusCode >= 300) {
-            let msg = text.slice(0, 200);
-            try { const j = JSON.parse(text); msg = (j.error && (j.error.message || j.error)) || msg; } catch (e) {}
-            return resolve({ ok: false, error: `HTTP ${res.statusCode}: ${msg}` });
-          }
-          try {
-            const j = JSON.parse(text);
-            const models = (j.data || []).map(m => m.id).filter(Boolean).sort();
-            resolve({ ok: true, models });
-          } catch (e) { resolve({ ok: false, error: '返回格式无法识别: ' + text.slice(0, 150) }); }
-        });
-      });
-      req.on('timeout', () => { req.destroy(); resolve({ ok: false, error: '获取模型列表超时' }); });
-      req.on('error', e => resolve({ ok: false, error: e.message }));
-      req.end();
-    });
+      const base = parseBaseUrl(cfg.baseUrl);
+      if (!base) return { ok: false, error: 'API 地址格式不对' };
+      const path = buildEndpointPath(base, '/models');
+      // 用临时 config 覆盖，让 rawRequest 用对 key
+      const realGetConfig = ctx.getConfig;
+      ctx.getConfig = () => cfg;
+      let result;
+      try {
+        result = await rawRequest({ base, method: 'GET', path, timeoutMs: 20000 });
+      } finally {
+        ctx.getConfig = realGetConfig;
+      }
+      const models = (result.data || []).map(m => m.id).filter(Boolean).sort();
+      return { ok: true, models };
+    } catch (e) {
+      return { ok: false, error: friendlyError(e) };
+    }
   }
 
   return { chat, clearHistory, getHistory, testConfig, listModels, TOOLS };

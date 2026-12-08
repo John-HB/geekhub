@@ -24,12 +24,12 @@
 
   <!-- 一级菜单（像 QQ 的主导航） -->
   <nav class="topnav" id="topnav">
-    <button class="topnav-item active" data-page="tools"><span class="tn-icon">🧰</span><span>工具类</span></button>
-    <button class="topnav-item" data-page="pet"><span class="tn-icon">🐾</span><span>助手系统</span></button>
+    <button class="topnav-item active" data-page="tools"><span class="tn-icon">🧰</span><span>我的工具</span></button>
+    <button class="topnav-item" data-page="pet"><span class="tn-icon">🐾</span><span>桌面助手</span></button>
     <button class="topnav-item" data-page="monitor"><span class="tn-icon">📊</span><span>系统监控</span></button>
     <button class="topnav-item" data-page="efficiency"><span class="tn-icon">⚡</span><span>效率工具</span></button>
-    <button class="topnav-item" data-page="market"><span class="tn-icon">🛒</span><span>模型市场</span></button>
-    <button class="topnav-item" data-page="toolmarket"><span class="tn-icon">🏪</span><span>工具市场</span></button>
+    <button class="topnav-item" data-page="market"><span class="tn-icon">🎀</span><span>模型市场</span></button>
+    <button class="topnav-item" data-page="toolmarket"><span class="tn-icon">🏪</span><span>工具商店</span></button>
     <button class="topnav-item" data-page="desktop"><span class="tn-icon">🧹</span><span>桌面整理</span></button>
     <button class="topnav-item" data-page="settings"><span class="tn-icon">⚙️</span><span>设置</span><i id="update-dot" class="update-dot hidden"></i></button>
   </nav>
@@ -359,12 +359,13 @@
   <!-- 设置页 -->
   <div class="app-body page-hidden" id="page-settings">
     <main class="main settings-page">
-      <h2>设置</h2>
+      <h2>⚙️ 设置</h2>
       <div class="settings-card">
         <h3>界面主题</h3>
+        <p class="tip">选择你喜欢的整体配色风格。</p>
         <div class="setting-row">
-          <button class="ghost-btn" data-theme-set="dark">深色</button>
-          <button class="ghost-btn" data-theme-set="light">浅色</button>
+          <button class="ghost-btn" data-theme-set="dark">🌙 深色</button>
+          <button class="ghost-btn" data-theme-set="light">☀️ 浅色</button>
         </div>
       </div>
       <div class="settings-card">
@@ -376,6 +377,7 @@
       </div>
       <div class="settings-card">
         <h3>助手运行模式</h3>
+        <p class="tip">固定模式始终显示同一个助手；定时切换会按间隔轮换你喜欢的角色。</p>
         <div class="setting-row">
           <button class="ghost-btn" data-runmode="fixed">固定模式</button>
           <button class="ghost-btn" data-runmode="timer">定时切换</button>

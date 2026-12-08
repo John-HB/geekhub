@@ -6,6 +6,12 @@
   const settings = $('#settings'), statusEl = $('#status');
   let busy = false;
 
+  // 防御：preload 未注入（异常环境）时避免直接抛错
+  if (!window.api) {
+    addMsg('assistant', '⚠️ 助手接口未初始化，请重新打开窗口', true);
+    return;
+  }
+
   function addMsg(role, text, err) {
     const div = document.createElement('div');
     div.className = 'msg' + (role === 'user' ? ' me' : '');
@@ -41,7 +47,7 @@
       else { tip.textContent = '😵 ' + (r.error || '出错了'); tip.classList.add('err'); }
     } catch (e) {
       tip.classList.remove('typing');
-      tip.textContent = '😵 ' + e.message; tip.classList.add('err');
+      tip.textContent = '😵 ' + (e.message || '出错了'); tip.classList.add('err');
     }
     busy = false; sendBtn.disabled = false;
     input.focus();
@@ -53,10 +59,22 @@
   });
 
   $('#btnClear').onclick = async () => {
+    if (busy) { addMsg('assistant', '正在思考中，稍等一下再清空～'); return; }
     await window.api.aiClear();
     msgs.innerHTML = '';
     addMsg('assistant', '对话已清空，我们重新开始吧～');
   };
+
+  // 记忆查看（弹出一个简单列表）
+  async function showMemory() {
+    let mem = {};
+    try { mem = (await window.api.aiMemory()) || {}; } catch (e) {}
+    const keys = Object.keys(mem);
+    if (!keys.length) { addMsg('assistant', '我还没有记住关于你的任何信息。让我「记住XX」我就会存下来～'); return; }
+    const list = keys.map(k => `· ${k}：${mem[k]}`).join('\n');
+    addMsg('assistant', '📌 我记住的关于你的信息：\n' + list);
+  }
+  $('#btnMemory').onclick = showMemory;
 
   // 设置面板
   async function openSettings() {

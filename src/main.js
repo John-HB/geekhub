@@ -3632,21 +3632,21 @@ function aiExecTool(action, arg) {
       const goto = (page, label) => { showMainWindow(); if (mainWindow) mainWindow.webContents.send('goto-page', page); return { ok: true, msg: '已打开' + label }; };
       const pageMap = [
         ['监控', 'monitor', '系统监控'], ['系统信息', 'monitor', '系统监控'],
-        ['工具市场', 'toolmarket', '工具市场'], ['模型市场', 'market', '模型市场'],
-        ['工具类', 'tools', '工具类'], ['桌面整理', 'desktop', '桌面整理'],
+        ['工具市场', 'toolmarket', '工具商店'], ['工具商店', 'toolmarket', '工具商店'], ['模型市场', 'market', '模型市场'],
+        ['工具类', 'tools', '我的工具'], ['我的工具', 'tools', '我的工具'], ['桌面整理', 'desktop', '桌面整理'],
         ['设置', 'settings', '设置'],
         ['像素寻宝', 'pet:quest', '像素寻宝'], ['寻宝', 'pet:quest', '像素寻宝'], ['游戏', 'pet:quest', '像素寻宝'],
         ['成长档案', 'pet:growth', '成长档案'], ['修炼', 'pet:growth', '成长档案'], ['境界', 'pet:growth', '成长档案'],
         ['角色管理', 'pet:models', '角色管理'], ['金币商店', 'pet:shop', '金币商店'], ['商店', 'pet:shop', '金币商店'],
         ['背包', 'pet:bag', '我的背包'], ['装扮', 'pet:dress', '装扮评分'], ['打工', 'pet:work', '打工中心'],
-        ['助手系统', 'pet', '助手系统'], ['助手页', 'pet', '助手系统']
+        ['助手系统', 'pet', '桌面助手'], ['助手页', 'pet', '桌面助手'], ['桌面助手', 'pet', '桌面助手']
       ];
       for (const [kw, page, label] of pageMap) if (name.includes(kw)) return goto(page, label);
       // 按名字搜工具
       const tools = scanTools(getToolsDir()).categories.flatMap(c => c.tools);
       const t = tools.find(x => x.name && x.name.toLowerCase().includes(name));
       if (t) return launchTool(t);
-      return { ok: false, msg: '没找到叫「' + arg + '」的工具。可打开：待办、便签、AI助手、屏幕标注、系统监控、工具市场、模型市场、设置、像素寻宝、成长档案、角色管理、金币商店、背包、装扮评分、打工中心' };
+      return { ok: false, msg: '没找到叫「' + arg + '」的工具。可打开：待办、便签、AI助手、屏幕标注、系统监控、工具商店、模型市场、设置、像素寻宝、成长档案、角色管理、金币商店、背包、装扮评分、打工中心' };
     }
     if (action === 'model') {
       const name = String(arg || '');

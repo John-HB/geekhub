@@ -1025,6 +1025,13 @@ async function refreshSettings() {
     document.querySelectorAll('[data-runmode]').forEach(b => b.classList.toggle('active', b.dataset.runmode === rm.mode));
     $('#set-interval').value = String(rm.interval);
   } catch (e) {}
+  // 主题选中态
+  try {
+    const theme = document.documentElement.getAttribute('data-theme') || 'dark';
+    document.querySelectorAll('[data-theme-set]').forEach(b => b.classList.toggle('active', b.dataset.themeSet === theme));
+  } catch (e) {}
+  refreshPetSettings();
+  refreshFpsRow();
 }
 
 // 助手页子菜单
@@ -1051,7 +1058,10 @@ $('#btn-pet-picker').onclick = () => window.api.openPicker();
 $('#btn-pet-groups').onclick = () => window.api.openGroupManager();
 $('#btn-pet-fav').onclick = () => window.api.openGroupManager();
 
-document.querySelectorAll('[data-theme-set]').forEach(b => b.onclick = () => window.api.setTheme(b.dataset.themeSet));
+document.querySelectorAll('[data-theme-set]').forEach(b => b.onclick = async () => {
+  await window.api.setTheme(b.dataset.themeSet);
+  document.querySelectorAll('[data-theme-set]').forEach(x => x.classList.toggle('active', x === b));
+});
 document.querySelectorAll('[data-runmode]').forEach(b => b.onclick = async () => {
   const cur = await window.api.runMode();
   await window.api.runModeSet({ mode: b.dataset.runmode, interval: cur.interval });
