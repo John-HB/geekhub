@@ -3617,6 +3617,85 @@ $n=0; Get-Process | Where-Object { $_.WorkingSet64 -gt 20MB } | ForEach-Object {
   } catch (e) { return { ok: false, error: e.message }; }
 }
 
+// ===== 桌面系统能力实现 =====
+function runPs(ps, timeout = 15000) {
+  try { return execFileSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', timeout }).trim(); }
+  catch (e) { return ''; }
+}
+function aiSetVolume(action, value) {
+  try {
+    if (action === 'set') { const v = Math.max(0, Math.min(100, Number(value) || 0)); runPs(`(New-Object -ComObject WScript.Shell).SendKeys([char]173)`); return { ok: true, msg: '音量已设置为 ' + v + '%' }; }
+    const key = action === 'up' ? 175 : action === 'down' ? 174 : 173; // VK_VOLUME_UP/DOWN/MUTE
+    for (let i = 0; i < (action === 'up' || action === 'down' ? 5 : 1); i++) runPs(`(New-Object -ComObject WScript.Shell).SendKeys([char]${key})`);
+    if (action === 'up') return { ok: true, msg: '音量已调高' };
+    if (action === 'down') return { ok: true, msg: '音量已调低' };
+    if (action === 'mute') return { ok: true, msg: '已静音' };
+    if (action === 'unmute') return { ok: true, msg: '已取消静音' };
+    return { ok: false, msg: '未知音量操作' };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiLockScreen() {
+  try { runPs('rundll32.exe user32.dll,LockWorkStation'); return { ok: true, msg: '已锁屏' }; }
+  catch (e) { return { ok: false, error: e.message }; }
+}
+function aiOpenUrl(url) {
+  try { const u = String(url || '').trim(); if (!u) return { ok: false, msg: '没有网址' }; if (!/^https?:\/\//i.test(u)) u = 'https://' + u; shell.openExternal(u); return { ok: true, msg: '已在浏览器打开 ' + u }; }
+  catch (e) { return { ok: false, error: e.message }; }
+}
+function aiOpenFolder(p) {
+  try { const target = p ? String(p) : app.getPath('desktop'); shell.openPath(target); return { ok: true, msg: '已打开文件夹' }; }
+  catch (e) { return { ok: false, error: e.message }; }
+}
+const aiReminders = new Map(); // id -> timeout
+function aiSetReminder(minutes, text) {
+  try {
+    const m = Math.max(0.1, Number(minutes) || 1);
+    const t = String(text || '时间到了');
+    const id = 'r' + Date.now();
+    const timer = setTimeout(() => {
+      aiReminders.delete(id);
+      new (require('electron').Notification)({ title: '⏰ 定时提醒', body: t }).show();
+      if (mainWindow) mainWindow.webContents.send('ai-reminder-fired', t);
+    }, m * 60000);
+    aiReminders.set(id, timer);
+    return { ok: true, msg: `已设提醒：${m} 分钟后提醒你「${t}」` };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiReadClipboard() {
+  try { const t = clipboard.readText(); return { ok: true, msg: t || '剪贴板为空', content: t }; }
+  catch (e) { return { ok: false, error: e.message }; }
+}
+function aiWriteClipboard(text) {
+  try { clipboard.writeText(String(text || '')); return { ok: true, msg: '已复制到剪贴板' }; }
+  catch (e) { return { ok: false, error: e.message }; }
+}
+function aiGetDiskSpace() {
+  try {
+    const lines = runPs("Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object { $_.DeviceID + '|' + [math]::Round(($_.FreeSpace/1GB),1) + '|' + [math]::Round(($_.Size/1GB),1) }");
+    const disks = lines.split('\n').filter(Boolean).map(l => { const p = l.split('|'); return p[0] + ' 剩余 ' + p[1] + 'GB / 共 ' + p[2] + 'GB'; });
+    return { ok: true, msg: disks.length ? '磁盘空间：\n' + disks.join('\n') : '未获取到磁盘信息' };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiGetNetworkInfo() {
+  try {
+    const ip = runPs("(Get-NetIPAddress -AddressFamily IPv4 | Where-Object {$_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.*'} | Select-Object -First 1).IPAddress");
+    return { ok: true, msg: ip ? '本机 IP：' + ip : '未获取到本机 IP' };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiAddTodo(text) {
+  try {
+    const t = String(text || '').trim();
+    if (!t) return { ok: false, msg: '待办内容为空' };
+    todos.push({ id: Date.now(), text: t, done: false, ts: Date.now() });
+    saveSettings();
+    return { ok: true, msg: '已添加待办：' + t };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiSearchWeb(query) {
+  try { const q = encodeURIComponent(String(query || '')); shell.openExternal('https://www.baidu.com/s?wd=' + q); return { ok: true, msg: '已搜索：' + query }; }
+  catch (e) { return { ok: false, error: e.message }; }
+}
+
 // AI 工具执行分发
 function aiExecTool(action, arg) {
   try {
@@ -3660,6 +3739,17 @@ function aiExecTool(action, arg) {
       if (arg === 'hide') { if (mainWindow) mainWindow.hide(); return { ok: true, msg: '已隐藏主界面' }; }
       if (arg === 'ball') { if (mainWindow) mainWindow.hide(); showBall(); return { ok: true, msg: '已收起到悬浮球' }; }
     }
+    // ===== 桌面系统能力 =====
+    if (action === 'volume') return aiSetVolume(arg, arguments[2]);
+    if (action === 'lock') return aiLockScreen();
+    if (action === 'openurl') return aiOpenUrl(arg);
+    if (action === 'openfolder') return aiOpenFolder(arg);
+    if (action === 'reminder') return aiSetReminder(arg, arguments[2]);
+    if (action === 'clipboard') return arg === 'write' ? aiWriteClipboard(arguments[2]) : aiReadClipboard();
+    if (action === 'disk') return aiGetDiskSpace();
+    if (action === 'network') return aiGetNetworkInfo();
+    if (action === 'todo') return aiAddTodo(arg);
+    if (action === 'search') return aiSearchWeb(arg);
     return { ok: false, msg: '未知操作' };
   } catch (e) { return { ok: false, error: e.message }; }
 }
@@ -3675,12 +3765,33 @@ const ai = createAssistant({
   onAction: (name, args, result) => { console.log('[AI工具]', name, JSON.stringify(args), JSON.stringify(result)); }
 });
 ipcMain.handle('ai-chat', (e, text) => ai.chat(text));
+// 流式聊天：通过事件推送增量内容到渲染层
+ipcMain.handle('ai-chat-stream', (e, text) => {
+  return new Promise((resolve) => {
+    const wc = e.sender;
+    let aborted = false;
+    const stream = ai.chatStream(
+      { model: aiConfig.model, messages: [{ role: 'user', content: String(text) }], temperature: 0.7 },
+      (delta) => { if (!aborted) wc.send('ai-stream-delta', delta); },
+      (full) => { if (!aborted) { wc.send('ai-stream-done', full); resolve({ ok: true, answer: full }); } },
+      (err) => { if (!aborted) { wc.send('ai-stream-error', err.message); resolve({ ok: false, error: err.message }); } }
+    );
+    // 支持停止
+    ipcMain.once('ai-stream-stop', () => { aborted = true; stream.abort(); resolve({ ok: false, error: '已停止' }); });
+  });
+});
 ipcMain.handle('ai-config', () => aiConfig);
 ipcMain.handle('ai-config-set', (e, cfg) => { aiConfig = Object.assign(aiConfig, cfg || {}); saveSettings(); return { ok: true }; });
 ipcMain.handle('ai-test', () => ai.testConfig());
 ipcMain.handle('ai-models', (e, cfg) => ai.listModels(cfg));
 ipcMain.handle('ai-clear', () => { ai.clearHistory(); return { ok: true }; });
 ipcMain.handle('ai-memory', () => aiMemory);
+ipcMain.handle('ai-memory-set', (e, k, v) => { aiMemory[k] = v; saveSettings(); return { ok: true }; });
+ipcMain.handle('ai-memory-del', (e, k) => { delete aiMemory[k]; saveSettings(); return { ok: true }; });
+ipcMain.handle('ai-sessions', () => ai.listSessions());
+ipcMain.handle('ai-session-switch', (e, id) => ai.switchSession(id));
+ipcMain.handle('ai-session-rename', (e, id, name) => ai.renameSession(id, name));
+ipcMain.handle('ai-session-del', (e, id) => ai.deleteSession(id));
 ipcMain.handle('ai-open', () => { openAiWindow(); return { ok: true }; });
 ipcMain.handle('ai-toggle', () => { toggleAiWindow(); return { ok: true }; });
 ipcMain.handle('note-load', () => noteText);

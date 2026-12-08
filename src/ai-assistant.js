@@ -1,6 +1,6 @@
 /* GeekHub AI 助手核心模块
  * 通用 OpenAI 兼容 API（DeepSeek / 通义 / OpenAI / 任何兼容端点）
- * 能力：聊天问答 / 桌面状态感知 / 操作软件 / 长期记忆
+ * 能力：聊天问答 / 桌面状态感知 / 操作系统 / 长期记忆 / 流式输出 / 多会话
  */
 'use strict';
 const https = require('https');
@@ -84,6 +84,129 @@ const TOOLS = [
         type: 'object',
         properties: { key: { type: 'string', description: '要删除的记忆关键词' } },
         required: ['key']
+      }
+    }
+  },
+  // ============ 桌面系统能力（新增） ============
+  {
+    type: 'function',
+    function: {
+      name: 'set_volume',
+      description: '调节系统音量：静音、加减音量或设置具体百分比',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['up', 'down', 'mute', 'unmute', 'set'], description: 'up=加音量, down=减音量, mute=静音, unmute=取消静音, set=设为指定值' },
+          value: { type: 'number', description: '当 action=set 时的音量百分比 0-100' }
+        },
+        required: ['action']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'lock_screen',
+      description: '立即锁屏（Windows）',
+      parameters: { type: 'object', properties: {}, required: [] }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'open_url',
+      description: '用默认浏览器打开一个网址',
+      parameters: {
+        type: 'object',
+        properties: { url: { type: 'string', description: '要打开的网址，如 https://www.baidu.com' } },
+        required: ['url']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'open_folder',
+      description: '在资源管理器中打开一个文件夹',
+      parameters: {
+        type: 'object',
+        properties: { path: { type: 'string', description: '文件夹路径，如 C:\\Users 或留空打开桌面' } },
+        required: []
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'set_reminder',
+      description: '设置一个定时提醒，到时间后弹出系统通知',
+      parameters: {
+        type: 'object',
+        properties: {
+          minutes: { type: 'number', description: '多少分钟后提醒' },
+          text: { type: 'string', description: '提醒内容，如 该喝水了' }
+        },
+        required: ['minutes', 'text']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'read_clipboard',
+      description: '读取当前剪贴板里的文本内容',
+      parameters: { type: 'object', properties: {}, required: [] }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'write_clipboard',
+      description: '把文本写入剪贴板',
+      parameters: {
+        type: 'object',
+        properties: { text: { type: 'string', description: '要写入剪贴板的文本' } },
+        required: ['text']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_disk_space',
+      description: '查看磁盘剩余空间',
+      parameters: { type: 'object', properties: {}, required: [] }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_network_info',
+      description: '查看本机 IP 地址和网络信息',
+      parameters: { type: 'object', properties: {}, required: [] }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'add_todo',
+      description: '给用户的待办事项列表添加一条待办',
+      parameters: {
+        type: 'object',
+        properties: { text: { type: 'string', description: '待办内容' } },
+        required: ['text']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'search_web',
+      description: '帮用户搜一个关键词（打开浏览器搜索结果）',
+      parameters: {
+        type: 'object',
+        properties: { query: { type: 'string', description: '搜索关键词' } },
+        required: ['query']
       }
     }
   }
@@ -194,6 +317,68 @@ function createAssistant(ctx) {
     }).catch(e => { throw new Error(friendlyError(e)); });
   }
 
+  // 流式请求（SSE）：逐段回调 onDelta(text)，结束回调 onDone(fullText)
+  // 返回 { abort } 用于中途停止
+  function chatStream(payload, onDelta, onDone, onError) {
+    const cfg = ctx.getConfig();
+    if (!cfg.baseUrl || !cfg.apiKey || !cfg.model) {
+      onError(new Error('请先在「AI 助手 → 设置」里填写 API 地址、密钥和模型名'));
+      return { abort() {} };
+    }
+    let base;
+    try { base = parseBaseUrl(cfg.baseUrl); } catch (e) { onError(e); return { abort() {} }; }
+    if (!base) { onError(new Error('API 地址格式不对')); return { abort() {} }; }
+    const path = buildEndpointPath(base, '/chat/completions');
+    const body = JSON.stringify(Object.assign({}, payload, { stream: true }));
+    const mod = base.isHttps ? https : http;
+    const req = mod.request({
+      hostname: base.hostname, port: base.port, path, method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + cfg.apiKey,
+        'Accept': 'text/event-stream',
+        'Content-Length': Buffer.byteLength(body)
+      },
+      timeout: 120000
+    }, (res) => {
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        let text = '';
+        res.on('data', c => text += c);
+        res.on('end', () => {
+          let msg = text.slice(0, 300);
+          try { const j = JSON.parse(text); msg = (j.error && (j.error.message || j.error)) || msg; } catch (e) {}
+          onError(new Error(friendlyError({ statusCode: res.statusCode, message: msg })));
+        });
+        return;
+      }
+      let buf = '';
+      let full = '';
+      res.on('data', (chunk) => {
+        buf += chunk.toString('utf-8');
+        let idx;
+        while ((idx = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, idx).replace(/\r$/, '');
+          buf = buf.slice(idx + 1);
+          if (!line.startsWith('data:')) continue;
+          const data = line.slice(5).trim();
+          if (data === '[DONE]') continue;
+          try {
+            const j = JSON.parse(data);
+            const delta = j.choices && j.choices[0] && j.choices[0].delta;
+            if (delta && delta.content) { full += delta.content; onDelta(delta.content); }
+          } catch (e) {}
+        }
+      });
+      res.on('end', () => { onDone(full); });
+      res.on('error', (e) => onError(new Error(friendlyError(e))));
+    });
+    req.on('timeout', () => { req.destroy(); onError(new Error('请求超时，请检查网络连接')); });
+    req.on('error', (e) => onError(new Error(friendlyError(e))));
+    req.write(body);
+    req.end();
+    return { abort: () => { try { req.destroy(); } catch (e) {} } };
+  }
+
   function buildSystemPrompt() {
     const cfg = ctx.getConfig();
     const memory = ctx.getMemory();
@@ -204,10 +389,18 @@ function createAssistant(ctx) {
 你不是冷冰冰的客服——你像住在用户桌面上的小伙伴，说话自然、亲切，偶尔带点幽默。
 回答简洁（一般 2-5 句话），除非用户要求详细。用中文回答。
 
-你可以调用工具来感知电脑状态、帮用户操作软件、记住重要信息。工具调用要主动但不要滥用。
+你可以调用工具来感知电脑状态、帮用户操作电脑和软件、记住重要信息。工具调用要主动但不要滥用。
 如果用户问你现在的状态/时间在干嘛，用 get_desktop_status 查真实数据，不要编造。
 如果用户让你记住什么，用 remember 工具；让你忘记，用 forget。
 用户说"打开XX""切到XX""清理内存"这类要求时，调用相应工具去做，不要只说"好的"。
+
+你还能操作这台电脑，遇到这些需求要主动调用对应工具：
+- 调音量：set_volume（静音/加减/设百分比）
+- 锁屏：lock_screen；打开网址：open_url；打开文件夹：open_folder
+- 定时提醒：set_reminder（如"5分钟后提醒我开会"）
+- 读写剪贴板：read_clipboard / write_clipboard
+- 查磁盘空间：get_disk_space；查IP网络：get_network_info
+- 记待办：add_todo；搜网页：search_web
 【重要】用户要求打开 GeekHub 的任何功能（包括待办事项、助手系统里的小页面、右键菜单里的功能、设置页等），都要调用 open_tool 尝试，不要回答"我打不开""我没有这个工具""你得手动点"——你确实有 open_tool 能打开这些！即使不确定名字，也要试着调用一次。${memText}
 ${cfg.systemPrompt || ''}`;
   }
@@ -227,6 +420,18 @@ ${cfg.systemPrompt || ''}`;
         case 'set_pet_mode': result = ctx.execTool('mode', args.mode); break;
         case 'remember': ctx.setMemory(args.key, args.value); result = { ok: true, msg: `已记住：${args.key}` }; break;
         case 'forget': ctx.deleteMemory(args.key); result = { ok: true, msg: `已忘记：${args.key}` }; break;
+        // 桌面系统能力
+        case 'set_volume': result = ctx.execTool('volume', args.action, args.value); break;
+        case 'lock_screen': result = ctx.execTool('lock'); break;
+        case 'open_url': result = ctx.execTool('openurl', args.url); break;
+        case 'open_folder': result = ctx.execTool('openfolder', args.path); break;
+        case 'set_reminder': result = ctx.execTool('reminder', args.minutes, args.text); break;
+        case 'read_clipboard': result = ctx.execTool('clipboard', 'read'); break;
+        case 'write_clipboard': result = ctx.execTool('clipboard', 'write', args.text); break;
+        case 'get_disk_space': result = ctx.execTool('disk'); break;
+        case 'get_network_info': result = ctx.execTool('network'); break;
+        case 'add_todo': result = ctx.execTool('todo', args.text); break;
+        case 'search_web': result = ctx.execTool('search', args.query); break;
         default: result = { ok: false, msg: '未知工具：' + name };
       }
       if (ctx.onAction) ctx.onAction(name, args, result);
@@ -277,6 +482,37 @@ ${cfg.systemPrompt || ''}`;
 
   function clearHistory() { history.length = 0; }
   function getHistory() { return history.slice(); }
+
+  // 会话管理：支持多个命名会话，切换/删除/重命名/列出
+  const sessions = new Map(); // id -> { name, history: [], ts }
+  let activeSessionId = null;
+  function ensureSession() {
+    if (activeSessionId && sessions.has(activeSessionId)) return;
+    const id = 's' + Date.now();
+    sessions.set(id, { name: '新会话', history: [], ts: Date.now() });
+    activeSessionId = id;
+  }
+  function listSessions() {
+    ensureSession();
+    return [...sessions.entries()].map(([id, s]) => ({ id, name: s.name, count: s.history.length, ts: s.ts }));
+  }
+  function switchSession(id) {
+    if (!sessions.has(id)) return { ok: false, error: '会话不存在' };
+    activeSessionId = id;
+    return { ok: true, history: sessions.get(id).history.slice() };
+  }
+  function renameSession(id, name) {
+    if (!sessions.has(id)) return { ok: false, error: '会话不存在' };
+    sessions.get(id).name = String(name || '新会话').slice(0, 30);
+    return { ok: true };
+  }
+  function deleteSession(id) {
+    if (!sessions.has(id)) return { ok: false, error: '会话不存在' };
+    sessions.delete(id);
+    if (activeSessionId === id) { activeSessionId = null; ensureSession(); }
+    return { ok: true };
+  }
+  function currentSession() { return activeSessionId; }
   function testConfig() {
     return apiRequest({ model: ctx.getConfig().model, messages: [{ role: 'user', content: '回复" ok "两个字母即可' }], max_tokens: 10 }, 20000)
       .then(r => {
@@ -314,7 +550,8 @@ ${cfg.systemPrompt || ''}`;
     }
   }
 
-  return { chat, clearHistory, getHistory, testConfig, listModels, TOOLS };
+  return { chat, chatStream, clearHistory, getHistory, testConfig, listModels, TOOLS,
+    listSessions, switchSession, renameSession, deleteSession, currentSession };
 }
 
 module.exports = { createAssistant, TOOLS };
