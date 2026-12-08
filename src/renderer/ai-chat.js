@@ -18,9 +18,11 @@
     return bubble;
   }
 
-  function updateStatus() {
-    const cfg = window.api ? window.api.aiConfig() : null;
-    statusEl.textContent = (cfg && cfg.apiKey && cfg.model) ? ('已连接 · ' + cfg.model) : '未配置 · 点设置填写 API';
+  async function updateStatus() {
+    try {
+      const cfg = window.api ? await window.api.aiConfig() : null;
+      statusEl.textContent = (cfg && cfg.apiKey && cfg.model) ? ('已连接 · ' + cfg.model) : '未配置 · 点设置填写 API';
+    } catch (e) { statusEl.textContent = '未配置 · 点设置填写 API'; }
   }
 
   async function send() {
@@ -57,8 +59,9 @@
   };
 
   // 设置面板
-  function openSettings() {
-    const cfg = window.api.aiConfig() || {};
+  async function openSettings() {
+    let cfg = {};
+    try { cfg = (await window.api.aiConfig()) || {}; } catch (e) {}
     $('#cfgUrl').value = cfg.baseUrl || '';
     $('#cfgKey').value = cfg.apiKey || '';
     $('#cfgModel').value = cfg.model || '';

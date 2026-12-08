@@ -1,6 +1,6 @@
 {
-  "version": "1.1.21",
+  "version": "1.1.22",
   "name": "GeekHub",
-  "notes": "AI助手自动获取模型列表",
+  "notes": "修复AI设置页不回填已保存配置",
   "commit": ""
 }
