@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>待办事项</title>
+<style>
+  :root{--bg:#f5f7fa;--card:#fff;--border:#e5e7eb;--text:#1f2937;--muted:#6b7280;--accent:#2563eb;--accent-d:#1d4ed8;--red:#ef4444;--yellow:#eab308;--green:#22c55e}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font-family:"Microsoft YaHei UI","Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
+  .wrap{display:flex;flex-direction:column;height:100%}
+  .head{padding:16px 20px 12px;background:var(--card);border-bottom:1px solid var(--border)}
+  .head-top{display:flex;align-items:center;gap:10px}
+  .head h1{font-size:17px;margin:0;font-weight:600}
+  .head .spacer{flex:1}
+  .head .count{font-size:12px;color:var(--muted)}
+  .progress{height:5px;background:#e5e7eb;border-radius:3px;margin-top:12px;overflow:hidden}
+  .progress > div{height:100%;background:linear-gradient(90deg,var(--accent),#60a5fa);border-radius:3px;transition:width .3s}
+  .addbar{display:flex;gap:8px;padding:14px 20px;background:var(--card);border-bottom:1px solid var(--border)}
+  .addbar input{flex:1;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-family:inherit;font-size:13px;outline:none}
+  .addbar input:focus{border-color:var(--accent)}
+  .addbar select{padding:8px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text);font-size:12px}
+  .addbar button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:0 18px;font-size:13px;cursor:pointer;white-space:nowrap}
+  .addbar button:hover{background:var(--accent-d)}
+  .list{flex:1;overflow-y:auto;padding:14px 20px;display:flex;flex-direction:column;gap:8px}
+  .group-title{font-size:11px;color:var(--muted);font-weight:600;letter-spacing:1px;margin:6px 0 2px;text-transform:uppercase}
+  .item{display:flex;align-items:center;gap:11px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:11px 13px;transition:opacity .2s,transform .1s}
+  .item:hover{transform:translateX(2px)}
+  .item.done{opacity:.52}
+  .item.done .txt{text-decoration:line-through;color:var(--muted)}
+  .item input[type=checkbox]{width:17px;height:17px;cursor:pointer;accent-color:var(--accent);flex-shrink:0}
+  .prio{width:4px;height:26px;border-radius:2px;flex-shrink:0}
+  .prio.high{background:var(--red)}.prio.mid{background:var(--yellow)}.prio.low{background:var(--green)}
+  .txt{flex:1;font-size:13px;line-height:1.5;word-break:break-word}
+  .time{font-size:11px;color:var(--muted);white-space:nowrap}
+  .del{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:17px;padding:2px 6px;border-radius:4px}
+  .del:hover{color:var(--red);background:#fef2f2}
+  .empty{text-align:center;color:var(--muted);padding:50px 20px;font-size:13px;line-height:2}
+  .empty .ico{font-size:42px;display:block;margin-bottom:8px}
+  .foot{padding:10px 20px;background:var(--card);border-top:1px solid var(--border);display:flex;gap:8px;align-items:center}
+  .foot button{border:1px solid var(--border);background:#fff;color:var(--muted);border-radius:6px;padding:6px 12px;font-size:12px;cursor:pointer}
+  .foot button:hover{border-color:var(--red);color:var(--red)}
+  .foot .spacer{flex:1}
+  .foot .tip{font-size:11px;color:var(--muted)}
+  .toast{position:fixed;bottom:64px;left:50%;transform:translateX(-50%);background:#1f2937;color:#fff;padding:9px 18px;border-radius:8px;font-size:12px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:99}
+  .toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div class="head-top">
+      <h1>📋 待办事项</h1>
+      <span class="spacer"></span>
+      <span class="count" id="count">0 项待办</span>
+    </div>
+    <div class="progress"><div id="progressBar" style="width:0%"></div></div>
+  </div>
+  <div class="addbar">
+    <input id="input" type="text" placeholder="要做什么？回车添加…" maxlength="200">
+    <select id="priority">
+      <option value="high">🔴 高</option>
+      <option value="mid" selected>🟡 中</option>
+      <option value="low">🟢 低</option>
+    </select>
+    <button id="addBtn">添加</button>
+  </div>
+  <div class="list" id="list"></div>
+  <div class="foot">
+    <span class="tip">完成任务得金币：高 +10 / 中 +5 / 低 +3</span>
+    <span class="spacer"></span>
+    <button id="clearBtn">🧹 清除已完成</button>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script src="todo-window.js"></script>
+</body>
+</html>

@@ -2537,6 +2537,7 @@ ipcMain.on('ball-menu', () => {
   // 精简版右键：只保留高频操作，其余设置移到「设置 → 助手外观与行为」
   const m = Menu.buildFromTemplate([
     { label: '🤖 跟助手说句话…', click: () => openAiWindow() },
+    { label: '📋 待办事项', click: () => openTodoWindow() },
     { label: '打开 GeekHub', click: showMainWindow },
     { type: 'separator' },
     { label: '🗂 显示/隐藏桌面抽屉', click: () => showDrawer() },
@@ -3553,6 +3554,19 @@ function openAiWindow() {
 }
 function toggleAiWindow() { if (aiWindow && !aiWindow.isDestroyed() && aiWindow.isVisible()) aiWindow.hide(); else openAiWindow(); }
 
+let todoWindow = null;
+function openTodoWindow() {
+  if (todoWindow && !todoWindow.isDestroyed()) { todoWindow.show(); todoWindow.focus(); return; }
+  todoWindow = new BrowserWindow({
+    width: 560, height: 620, title: '待办事项', backgroundColor: '#f5f7fa',
+    minWidth: 400, minHeight: 400,
+    webPreferences: { preload: path.join(__dirname, 'todo-preload.js'), contextIsolation: true, nodeIntegration: false }
+  });
+  todoWindow.loadFile(path.join(RES, 'todo.html'));
+  todoWindow.on('closed', () => { todoWindow = null; });
+}
+function toggleTodoWindow() { if (todoWindow && !todoWindow.isDestroyed() && todoWindow.isVisible()) todoWindow.hide(); else openTodoWindow(); }
+
 // 系统状态采样（给 AI 用）
 function aiGetStatus() {
   try {
@@ -3769,6 +3783,7 @@ ipcMain.handle('set-pet-fps', (event, v) => {
 });
 // ===== 助手设置（设置页统一读写，右键菜单只留高频操作）=====
 // ===== 助手待办事项 =====
+ipcMain.handle('todo-open', () => { openTodoWindow(); return { ok: true }; });
 ipcMain.handle('todo-list', () => todos.slice().sort((a, b) => {
   if (a.done !== b.done) return a.done ? 1 : -1;
   const pw = { high: 0, mid: 1, low: 2 };
