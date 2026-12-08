@@ -1,6 +1,6 @@
 {
-  "version": "1.1.26",
+  "version": "1.1.27",
   "name": "GeekHub",
-  "notes": "待办事项改为独立窗口并加右键入口",
+  "notes": "全局禁用默认菜单栏",
   "commit": ""
 }

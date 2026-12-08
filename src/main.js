@@ -2383,6 +2383,9 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', () => showMainWindow());
   if (process.env.GEEKHUB_PICKER === '1') { app.whenReady().then(() => setTimeout(openPicker, 3000)); }
   app.whenReady().then(() => {
+    // 全局禁用默认菜单栏（File/Edit/View/Window/Help）——所有窗口都不显示，界面更干净
+    // 右键菜单 / 托盘菜单用 Menu.buildFromTemplate().popup()，不受影响
+    Menu.setApplicationMenu(null);
     loadSettings();
     cleanupOutfitsLegacy();  // 清理历史遗留：服装家族大小写重复别名 + 乱码自定义名
     startAutoUpdateCheck();  // 定期自动检查更新（可在设置页关闭）
