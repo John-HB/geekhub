@@ -1018,6 +1018,8 @@ async function refreshSettings() {
 }
 
 // 助手页子菜单
+// AI 助手入口（打开独立聊天窗口）
+document.querySelectorAll('[data-ai-open]').forEach(el => el.onclick = () => window.api.aiOpen());
 document.querySelectorAll('[data-pet]').forEach(el => el.onclick = () => {
   document.querySelectorAll('[data-pet]').forEach(x => x.classList.toggle('active', x === el));
   const pg = el.dataset.pet;

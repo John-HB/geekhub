@@ -63,6 +63,7 @@ contextBridge.exposeInMainWorld('api', {
   clipWatchSet: (on) => ipcRenderer.invoke('clip-watch-set', on),
   noteOpen: () => ipcRenderer.invoke('note-open'),
   mdviewOpen: () => ipcRenderer.invoke('mdview-open'),
+  aiOpen: () => ipcRenderer.invoke('ai-open'),
   gameFishState: () => ipcRenderer.invoke('game-fish-state'),
   gameCast: () => ipcRenderer.invoke('game-cast'),
   gameFeedFish: (key) => ipcRenderer.invoke('game-feed-fish', key),

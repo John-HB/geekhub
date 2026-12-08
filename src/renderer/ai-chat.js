@@ -1,0 +1,102 @@
+/* AI 助手聊天窗口 */
+(function(){
+  'use strict';
+  const $ = s => document.querySelector(s);
+  const msgs = $('#msgs'), input = $('#input'), sendBtn = $('#btnSend');
+  const settings = $('#settings'), statusEl = $('#status');
+  let busy = false;
+
+  function addMsg(role, text, err) {
+    const div = document.createElement('div');
+    div.className = 'msg' + (role === 'user' ? ' me' : '');
+    const av = document.createElement('div'); av.className = 'avatar'; av.textContent = role === 'user' ? '我' : '🤖';
+    const bubble = document.createElement('div'); bubble.className = 'bubble' + (err ? ' err' : '');
+    bubble.textContent = text;
+    div.appendChild(av); div.appendChild(bubble);
+    msgs.appendChild(div);
+    msgs.scrollTop = msgs.scrollHeight;
+    return bubble;
+  }
+
+  function updateStatus() {
+    const cfg = window.api ? window.api.aiConfig() : null;
+    statusEl.textContent = (cfg && cfg.apiKey && cfg.model) ? ('已连接 · ' + cfg.model) : '未配置 · 点设置填写 API';
+  }
+
+  async function send() {
+    if (busy) return;
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    addMsg('user', text);
+    busy = true; sendBtn.disabled = true;
+    const tip = addMsg('assistant', '思考中…');
+    tip.classList.add('typing');
+    try {
+      const r = await window.api.aiChat(text);
+      tip.classList.remove('typing');
+      if (r.ok) tip.textContent = r.answer;
+      else { tip.textContent = '😵 ' + (r.error || '出错了'); tip.classList.add('err'); }
+    } catch (e) {
+      tip.classList.remove('typing');
+      tip.textContent = '😵 ' + e.message; tip.classList.add('err');
+    }
+    busy = false; sendBtn.disabled = false;
+    input.focus();
+  }
+
+  sendBtn.onclick = send;
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+
+  $('#btnClear').onclick = async () => {
+    await window.api.aiClear();
+    msgs.innerHTML = '';
+    addMsg('assistant', '对话已清空，我们重新开始吧～');
+  };
+
+  // 设置面板
+  function openSettings() {
+    const cfg = window.api.aiConfig() || {};
+    $('#cfgUrl').value = cfg.baseUrl || '';
+    $('#cfgKey').value = cfg.apiKey || '';
+    $('#cfgModel').value = cfg.model || '';
+    $('#cfgPrompt').value = cfg.systemPrompt || '';
+    $('#testResult').textContent = '';
+    settings.classList.add('show');
+  }
+  $('#btnSettings').onclick = openSettings;
+  $('#btnCancel').onclick = () => settings.classList.remove('show');
+  document.querySelectorAll('.presets button').forEach(b => b.onclick = () => {
+    $('#cfgUrl').value = b.dataset.url;
+    $('#cfgModel').value = b.dataset.model;
+  });
+  $('#btnSave').onclick = async () => {
+    const cfg = {
+      baseUrl: $('#cfgUrl').value.trim(),
+      apiKey: $('#cfgKey').value.trim(),
+      model: $('#cfgModel').value.trim(),
+      systemPrompt: $('#cfgPrompt').value.trim()
+    };
+    await window.api.aiConfigSet(cfg);
+    settings.classList.remove('show');
+    updateStatus();
+    addMsg('assistant', '设置已保存，现在可以聊天啦～');
+  };
+  $('#btnTest').onclick = async () => {
+    const cfg = {
+      baseUrl: $('#cfgUrl').value.trim(), apiKey: $('#cfgKey').value.trim(),
+      model: $('#cfgModel').value.trim(), systemPrompt: $('#cfgPrompt').value.trim()
+    };
+    await window.api.aiConfigSet(cfg);
+    $('#testResult').textContent = '测试中…';
+    const r = await window.api.aiTest();
+    $('#testResult').textContent = r.ok ? ('✅ 连接成功：' + r.reply) : ('❌ ' + r.error);
+    updateStatus();
+  };
+
+  // 初始化
+  updateStatus();
+  addMsg('assistant', '嗨！我是你的桌面助手 🤖\n我可以陪你聊天、查电脑状态、帮你打开工具、记住你说的话。\n\n第一次使用点右上角「设置」填一下 AI 接口～');
+})();

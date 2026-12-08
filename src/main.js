@@ -9,6 +9,8 @@ const url = require('url');
 const crypto = require('crypto');
 const { scanTools, getToolsDir } = require('./scanner');
 const { createGame, defaultState: defaultGameState } = require('./game');
+const { createAssistant } = require('./ai-assistant');
+const { execFileSync } = require('child_process');
 
 let mainWindow = null;
 let ballWindow = null;
@@ -53,6 +55,9 @@ let clipboardWatchEnabled = false;  // 隐私优先：默认不记录剪贴板�
 let noteWindow = null;              // 便签窗口
 let noteText = '';                  // 便签内容
 let mdWindow = null;                // Markdown 预览窗口
+let aiWindow = null;                // AI 助手聊天窗口
+let aiConfig = { baseUrl: '', apiKey: '', model: '', systemPrompt: '' }; // AI 助手配置（存 settings.json）
+let aiMemory = {};                  // AI 助手长期记忆 { key: value }
 let gameState = defaultGameState(); // 助手小游戏状态（钓鱼/闯关）
 let dailyData = { lastCheckin: '', streak: 0, tasks: {}, taskDate: '' };  // 签到与每日任务
 // 经济系统：金币 / 背包 / 体力 / 打工
@@ -80,6 +85,8 @@ function loadSettings() {
     if (s.petRunMode) petRunMode = s.petRunMode;
     if (s.switchInterval) switchInterval = s.switchInterval;
     if (s.petBond && typeof s.petBond === 'object') petBond = s.petBond;
+    if (s.aiConfig && typeof s.aiConfig === 'object') aiConfig = Object.assign(aiConfig, s.aiConfig);
+    if (s.aiMemory && typeof s.aiMemory === 'object') aiMemory = s.aiMemory;
     if (s.gameState && typeof s.gameState === 'object') {
       gameState = Object.assign(defaultGameState(), s.gameState);
       if (!gameState.fish) gameState.fish = defaultGameState().fish;
@@ -141,7 +148,7 @@ function saveSettings() {
     petTheme, uiTheme, petMode, live2dModel, live2dSize, followSpeed, eyeSpeed,
     followMouse: phys.follow, favorites, switchGroups, switchGroup, petRunMode,
     switchInterval, petGrowth, petBond, noteText, dailyData,
-    coins, inventory, workState, gameState, bagSlots, clipboardWatch: clipboardWatchEnabled,
+    coins, inventory, workState, gameState, aiConfig, aiMemory, bagSlots, clipboardWatch: clipboardWatchEnabled,
     outfitFamilies: OUTFIT_FAMILIES, customNames: MODEL_NAMES, desktopGroups, desktopItemMap, drawerStyle, drawerRoot, petFps,
     levelSystem: levelSystemKey, updateCommit, autoUpdateCheck, lastVersion
   })); } catch (e) {}
@@ -1424,6 +1431,12 @@ function registerGlobalShortcut() {
     });
     if (!ok2) console.warn('[GeekHub] Alt+Z 注册失败（可能被占用）');
   } catch (e) { console.warn('[GeekHub] 快捷键注册异常:', e.message); }
+  try {
+    const ok3 = globalShortcut.register('Ctrl+Alt+A', () => {
+      try { toggleAiWindow(); } catch (e) { console.warn('[GeekHub] AI助手切换失败:', e.message); }
+    });
+    if (!ok3) console.warn('[GeekHub] Ctrl+Alt+A 注册失败（可能被占用）');
+  } catch (e) { console.warn('[GeekHub] 快捷键注册异常:', e.message); }
 }
 
 function openGroupManager() {
@@ -2520,6 +2533,8 @@ ipcMain.on('ball-state', (event, state) => {
 });
 ipcMain.on('ball-menu', () => {
   const m = Menu.buildFromTemplate([
+    { label: '🤖 跟助手说句话…', click: () => openAiWindow() },
+    { type: 'separator' },
     { label: '🗂 显示/隐藏桌面抽屉', click: () => showDrawer() },
     { label: (isFavorite(live2dModel) ? '♥ 取消喜欢' : '♡ 加入喜欢'), click: () => { toggleFavorite(live2dModel); } },
     { label: '♥ 喜欢的', submenu: favorites.length
@@ -3585,6 +3600,117 @@ function openMdWindow() {
   mdWindow.on('closed', () => { mdWindow = null; });
 }
 ipcMain.handle('mdview-open', () => { openMdWindow(); return { ok: true }; });
+
+// ================= AI 助手 =================
+function openAiWindow() {
+  if (aiWindow && !aiWindow.isDestroyed()) { aiWindow.show(); aiWindow.focus(); return; }
+  aiWindow = new BrowserWindow({
+    width: 760, height: 640, title: 'AI 助手', backgroundColor: '#f5f7fa',
+    webPreferences: { preload: path.join(__dirname, 'ai-preload.js'), contextIsolation: true, nodeIntegration: false }
+  });
+  aiWindow.loadFile(path.join(RES, 'ai-chat.html'));
+  aiWindow.on('closed', () => { aiWindow = null; });
+}
+function toggleAiWindow() { if (aiWindow && !aiWindow.isDestroyed() && aiWindow.isVisible()) aiWindow.hide(); else openAiWindow(); }
+
+// 系统状态采样（给 AI 用）
+function aiGetStatus() {
+  try {
+    const cpus = os.cpus();
+    let idle = 0, total = 0;
+    for (const c of cpus) for (const k in c.times) { total += c.times[k]; if (k === 'idle') idle += c.times[k]; }
+    const cpuPct = total ? Math.round((1 - idle / total) * 100) : 0;
+    const mem = process.memoryUsage();
+    const totalMem = os.totalmem(), freeMem = os.freemem();
+    const memPct = Math.round((1 - freeMem / totalMem) * 100);
+    // 运行中软件（可见窗口标题）
+    let apps = [];
+    try {
+      const ps = execFileSync('powershell', ['-NoProfile', '-Command',
+        "Get-Process | Where-Object {$_.MainWindowTitle -ne ''} | Select-Object -First 12 -ExpandProperty MainWindowTitle"],
+        { encoding: 'utf8', timeout: 5000 });
+      apps = ps.split('\n').map(s => s.trim()).filter(Boolean);
+    } catch (e) {}
+    return {
+      ok: true,
+      time: new Date().toLocaleString('zh-CN'),
+      cpu: cpuPct + '%', memory: memPct + '%',
+      memoryDetail: Math.round((totalMem - freeMem) / 1048576) + 'MB / ' + Math.round(totalMem / 1048576) + 'MB',
+      uptime: Math.round(os.uptime() / 3600) + ' 小时',
+      apps,
+      currentModel: live2dModel,
+      level: petGrowth.level, coins,
+      note: '数据来自本机实时采样'
+    };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+
+// 清内存（压缩工作集，安全，不结束进程）
+function aiOptimizeMemory() {
+  try {
+    const ps = `@("Add-Type"@ | Out-Null)
+Add-Type @'
+using System;using System.Runtime.InteropServices;
+public class WS { [DllImport("kernel32.dll")] public static extern bool SetProcessWorkingSetSize(IntPtr p,int s,int m);
+  [DllImport("kernel32.dll")] public static extern bool EmptyWorkingSet(IntPtr h); }
+'@
+$n=0; Get-Process | Where-Object { $_.WorkingSet64 -gt 20MB } | ForEach-Object { try { [WS]::EmptyWorkingSet($_.Handle) | Out-Null; $n++ } catch {} }; Write-Output $n`;
+    const out = execFileSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', timeout: 30000 });
+    return { ok: true, msg: '已压缩 ' + out.trim() + ' 个进程的工作集' };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+
+// AI 工具执行分发
+function aiExecTool(action, arg) {
+  try {
+    if (action === 'open') {
+      const name = String(arg || '').toLowerCase();
+      if (name.includes('便签')) { openNoteWindow(); return { ok: true, msg: '已打开便签' }; }
+      if (name.includes('markdown') || name.includes('md')) { openMdWindow(); return { ok: true, msg: '已打开 Markdown 预览器' }; }
+      if (name.includes('ai') || name.includes('助手')) { openAiWindow(); return { ok: true, msg: '已打开 AI 助手' }; }
+      if (name.includes('监控')) { showMainWindow(); if (mainWindow) mainWindow.webContents.send('goto-page', 'monitor'); return { ok: true, msg: '已打开系统监控' }; }
+      if (name.includes('寻宝') || name.includes('游戏')) { showMainWindow(); return { ok: true, msg: '已打开主界面，请到助手系统→像素寻宝' }; }
+      if (name.includes('工具市场')) { showMainWindow(); return { ok: true, msg: '已打开主界面，请到工具市场' }; }
+      // 按名字搜工具
+      const tools = scanTools(getToolsDir()).categories.flatMap(c => c.tools);
+      const t = tools.find(x => x.name && x.name.toLowerCase().includes(name));
+      if (t) return launchTool(t);
+      return { ok: false, msg: '没找到叫「' + arg + '」的工具' };
+    }
+    if (action === 'model') {
+      const name = String(arg || '');
+      const found = Object.keys(MODEL_NAMES).find(k => k.toLowerCase() === name.toLowerCase() || (MODEL_NAMES[k] || '').toLowerCase() === name.toLowerCase());
+      if (found) { setLive2dModel(found); return { ok: true, msg: '已切换到 ' + (MODEL_NAMES[found] || found) }; }
+      return { ok: false, msg: '没找到角色「' + arg + '」' };
+    }
+    if (action === 'memory') return aiOptimizeMemory();
+    if (action === 'mode') {
+      if (arg === 'show') { showMainWindow(); return { ok: true, msg: '已显示主界面' }; }
+      if (arg === 'hide') { if (mainWindow) mainWindow.hide(); return { ok: true, msg: '已隐藏主界面' }; }
+      if (arg === 'ball') { if (mainWindow) mainWindow.hide(); showBall(); return { ok: true, msg: '已收起到悬浮球' }; }
+    }
+    return { ok: false, msg: '未知操作' };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+
+const ai = createAssistant({
+  getConfig: () => aiConfig,
+  saveConfig: () => saveSettings(),
+  getMemory: () => aiMemory,
+  setMemory: (k, v) => { aiMemory[k] = v; saveSettings(); },
+  deleteMemory: (k) => { delete aiMemory[k]; saveSettings(); },
+  getStatus: aiGetStatus,
+  execTool: aiExecTool,
+  onAction: (name, args, result) => { console.log('[AI工具]', name, JSON.stringify(args), JSON.stringify(result)); }
+});
+ipcMain.handle('ai-chat', (e, text) => ai.chat(text));
+ipcMain.handle('ai-config', () => aiConfig);
+ipcMain.handle('ai-config-set', (e, cfg) => { aiConfig = Object.assign(aiConfig, cfg || {}); saveSettings(); return { ok: true }; });
+ipcMain.handle('ai-test', () => ai.testConfig());
+ipcMain.handle('ai-clear', () => { ai.clearHistory(); return { ok: true }; });
+ipcMain.handle('ai-memory', () => aiMemory);
+ipcMain.handle('ai-open', () => { openAiWindow(); return { ok: true }; });
+ipcMain.handle('ai-toggle', () => { toggleAiWindow(); return { ok: true }; });
 ipcMain.handle('note-load', () => noteText);
 ipcMain.on('note-close', () => { if (noteWindow && !noteWindow.isDestroyed()) noteWindow.hide(); });
 ipcMain.on('note-drag', (event, dx, dy) => {
