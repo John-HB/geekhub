@@ -1084,6 +1084,8 @@ document.querySelectorAll('#fps-row [data-fps]').forEach(b => b.onclick = async 
 });
 refreshFpsRow();
 
+if ($('#btn-open-annotate')) $('#btn-open-annotate').onclick = () => window.api.annotateToggle();
+
 // ===== 助手外观与行为（从右键菜单挪过来的设置） =====
 async function refreshPetSettings() {
   try {

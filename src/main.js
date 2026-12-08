@@ -2549,6 +2549,7 @@ ipcMain.on('ball-menu', () => {
     { label: '🎭 表情演示', click: () => {
         if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('ball-expression-demo');
       } },
+    { label: '✏️ 屏幕标注（Alt+Z）', click: () => { try { toggleAnnotate(); } catch (e) {} } },
     { label: '⚙️ 助手设置…', click: () => { showMainWindow(); if (mainWindow) mainWindow.webContents.send('goto-page', 'settings'); } },
     { type: 'separator' },
     { label: '退出', click: () => { quitting = true; app.quit(); } }
@@ -3765,6 +3766,7 @@ ipcMain.handle('set-pet-fps', (event, v) => {
   return { ok: true, effective: effectivePetFps() };
 });
 // ===== 助手设置（设置页统一读写，右键菜单只留高频操作）=====
+ipcMain.handle('annotate-toggle', () => { try { toggleAnnotate(); } catch (e) {} return { ok: true }; });
 ipcMain.handle('pet-settings-get', () => ({
   petMode, petTheme, live2dModel, live2dSize, eyeSpeed, followSpeed,
   follow: phys.follow, fps: petFps,

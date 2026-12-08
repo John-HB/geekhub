@@ -105,6 +105,7 @@ contextBridge.exposeInMainWorld('api', {
   openGroupManager: () => ipcRenderer.invoke('open-group-manager'),
   petFpsGet: () => ipcRenderer.invoke('get-pet-fps'),
   petFpsSet: (v) => ipcRenderer.invoke('set-pet-fps', v),
+  annotateToggle: () => ipcRenderer.invoke('annotate-toggle'),
   petSettingsGet: () => ipcRenderer.invoke('pet-settings-get'),
   petSettingsSet: (key, value) => ipcRenderer.invoke('pet-settings-set', key, value)
 });
