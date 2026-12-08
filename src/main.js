@@ -2828,7 +2828,7 @@ ipcMain.handle('toolmarket-list', async (event, force) => {
         if (fs.existsSync(path.join(root, c.category, t.dir))) installed.add(c.category + '/' + t.dir);
       }
     } catch (e) {}
-    return { total: cat.total_tools, categories: cat.categories, catalog: cat.catalog, installed: [...installed] };
+    return { total: cat.total_tools, categories: cat.categories, catalog: cat.catalog, groups: cat.groups || [], installed: [...installed] };
   } catch (e) { return { error: e.message }; }
 });
 ipcMain.handle('toolmarket-preview', async (event, args) => {

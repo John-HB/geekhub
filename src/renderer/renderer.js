@@ -1247,7 +1247,14 @@ async function initToolMarket() {
   const r = await window.api.toolmarketList(true);
   if (r.error) { box.innerHTML = `<div class="tm-empty">加载失败：${r.error}</div>`; return; }
   _toolData = r;
-  $('#tm-summary').textContent = `共 ${r.total} 个工具 · ${r.categories} 个分类 · 点击安装到本地`;
+  const groupCount = (r.groups && r.groups.length) || 0;
+  $('#tm-summary').textContent = `共 ${r.total} 个工具 · ${groupCount} 大分类 · ${r.categories} 细分类 · 点击安装到本地`;
+  // 大分类下拉
+  const gsel = $('#tm-group');
+  if (gsel && r.groups) {
+    gsel.innerHTML = '<option value="">全部分组</option>' + r.groups.map(g => `<option value="${g.id}">${g.icon} ${g.name}（${g.toolCount}）</option>`).join('');
+    gsel.onchange = () => { renderToolMarket(); };
+  }
   // 分类下拉
   const sel = $('#tm-category');
   sel.innerHTML = '<option value="">全部分类</option>' + r.catalog.map(c => `<option value="${c.category}">${c.category}</option>`).join('');
@@ -1257,19 +1264,24 @@ async function initToolMarket() {
 }
 function renderToolMarket() {
   const box = $('#tm-list');
+  const group = $('#tm-group') ? $('#tm-group').value : '';
   const cat = $('#tm-category').value;
   const q = ($('#tm-search').value || '').trim().toLowerCase();
   const installed = new Set(_toolData.installed || []);
+  // 构建 group 映射
+  const groupOf = {};
+  if (_toolData.groups) _toolData.groups.forEach(g => g.categories.forEach(c => groupOf[c] = g));
   const list = [];
   for (const c of _toolData.catalog) {
     if (cat && c.category !== cat) continue;
+    if (group && (c.group !== group)) continue;
     for (const t of c.tools) {
       if (q && !((t.name + t.description + (t.tags || []).join(' ')).toLowerCase().includes(q))) continue;
       list.push(t);
     }
   }
   if (!list.length) { box.innerHTML = '<div class="tm-empty">没有匹配的工具</div>'; return; }
-  box.innerHTML = list.map(t => {
+  const card = t => {
     const key = t.category + '/' + t.dir;
     const has = installed.has(key);
     return `<div class="tm-card">
@@ -1280,7 +1292,20 @@ function renderToolMarket() {
         <button data-act="install" data-c="${t.category}" data-d="${t.dir}" data-e="${t.exe || ''}" class="${has ? 'installed' : ''}">${has ? '更新' : '安装'}</button>
         ${has ? `<button data-act="uninstall" data-c="${t.category}" data-d="${t.dir}" class="danger">卸载</button>` : ''}
       </div></div>`;
-  }).join('');
+  };
+  // 有分组且未指定具体分类/搜索时，按大分类分组展示
+  if (_toolData.groups && _toolData.groups.length && !cat && !q) {
+    let html = '';
+    for (const g of _toolData.groups) {
+      const toolsInGroup = list.filter(t => groupOf[t.category] && groupOf[t.category].id === g.id);
+      if (!toolsInGroup.length) continue;
+      html += `<div class="market-group-hd">${g.icon} ${g.name} <span class="mk-size">${toolsInGroup.length} 个工具 · ${g.description}</span></div>`;
+      html += toolsInGroup.map(card).join('');
+    }
+    box.innerHTML = html;
+  } else {
+    box.innerHTML = list.map(card).join('');
+  }
   [...box.querySelectorAll('button')].forEach(b => b.onclick = async () => {
     const act = b.dataset.act, c = b.dataset.c, d = b.dataset.d;
     if (act === 'preview') {
