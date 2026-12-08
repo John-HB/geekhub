@@ -1023,7 +1023,7 @@ document.querySelectorAll('[data-ai-open]').forEach(el => el.onclick = () => win
 document.querySelectorAll('[data-pet]').forEach(el => el.onclick = () => {
   document.querySelectorAll('[data-pet]').forEach(x => x.classList.toggle('active', x === el));
   const pg = el.dataset.pet;
-  ['growth','models','shop','bag','dress','work','quest'].forEach(k => {
+  ['growth','models','shop','bag','dress','work','quest','todo'].forEach(k => {
     const el = document.getElementById('pet-' + k);
     if (el) el.classList.toggle('hidden', k !== pg);
   });
@@ -1033,6 +1033,7 @@ document.querySelectorAll('[data-pet]').forEach(el => el.onclick = () => {
   else if (pg === 'dress') { refreshDress(); refreshOutfits(); }
   else if (pg === 'work') refreshWork();
   else if (pg === 'quest') { /* iframe 游戏自行运行，无需刷新 */ }
+  else if (pg === 'todo') refreshTodos();
   else refreshPetModels();
 });
 
@@ -1083,6 +1084,51 @@ document.querySelectorAll('#fps-row [data-fps]').forEach(b => b.onclick = async 
   toast(Number(b.dataset.fps) === 0 ? '助手帧率：跟随屏幕' : '助手帧率：' + b.dataset.fps + ' fps');
 });
 refreshFpsRow();
+
+// ===== 助手待办事项 =====
+const PRIO_NAME = { high: '高', mid: '中', low: '低' };
+async function refreshTodos() {
+  try {
+    const list = await window.api.todoList();
+    const undone = list.filter(t => !t.done).length;
+    $('#todo-stat').textContent = undone ? `${undone} 项待办` : '全部完成 🎉';
+    const box = $('#todo-list');
+    if (!list.length) { box.innerHTML = '<div class="todo-empty">还没有待办事项，在上面输入一件要做的事吧～</div>'; return; }
+    box.innerHTML = list.map(t => {
+      const d = new Date(t.createdAt || Date.now());
+      const time = `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+      return `<div class="todo-item ${t.done?'done':''}">
+        <input type="checkbox" data-todo-toggle="${t.id}" ${t.done?'checked':''}>
+        <span class="todo-prio ${t.priority}" title="${PRIO_NAME[t.priority]||'中'}优先级"></span>
+        <span class="todo-text">${escapeHtml(t.text)}</span>
+        <span class="todo-time">${time}</span>
+        <button class="todo-del" data-todo-del="${t.id}" title="删除">×</button>
+      </div>`;
+    }).join('');
+    box.querySelectorAll('[data-todo-toggle]').forEach(el => el.onchange = async () => {
+      const r = await window.api.todoToggle(el.dataset.todoToggle);
+      if (r.ok) { if (r.reward) toast(`完成待办！金币 +${r.reward}`); refreshTodos(); }
+    });
+    box.querySelectorAll('[data-todo-del]').forEach(el => el.onclick = async () => {
+      await window.api.todoDelete(el.dataset.todoDel); refreshTodos();
+    });
+  } catch (e) { console.error('refreshTodos', e); }
+}
+async function addTodo() {
+  const inp = $('#todo-input'), text = inp.value.trim();
+  if (!text) { inp.focus(); return; }
+  const r = await window.api.todoAdd(text, $('#todo-priority').value);
+  if (r.ok) { inp.value = ''; refreshTodos(); toast('已添加待办'); }
+  else toast(r.msg || '添加失败');
+}
+if ($('#todo-add-btn')) $('#todo-add-btn').onclick = addTodo;
+if ($('#todo-input')) $('#todo-input').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addTodo(); } });
+if ($('#todo-clear')) $('#todo-clear').onclick = async () => {
+  const r = await window.api.todoClearDone();
+  toast(r.count ? `已清除 ${r.count} 项已完成` : '没有已完成的待办');
+  refreshTodos();
+};
+refreshTodos();
 
 if ($('#btn-open-annotate')) $('#btn-open-annotate').onclick = () => window.api.annotateToggle();
 

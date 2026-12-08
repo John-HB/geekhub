@@ -91,6 +91,7 @@
         <div class="cat-item" data-pet="dress"><span class="cat-icon">✨</span><span class="cat-name">装扮评分</span></div>
         <div class="cat-item" data-pet="work"><span class="cat-icon">💼</span><span class="cat-name">打工中心</span></div>
         <div class="cat-item" data-pet="quest"><span class="cat-icon">🗺️</span><span class="cat-name">像素寻宝</span></div>
+        <div class="cat-item" data-pet="todo"><span class="cat-icon">📋</span><span class="cat-name">待办事项</span></div>
       </nav>
     </aside>
     <main class="main pet-page">
@@ -215,6 +216,23 @@
           <iframe id="quest-iframe" src="game-quest.html" title="像素寻宝"></iframe>
         </div>
         <div class="quest-tip">🎮 操作：WASD/方向键移动，鼠标左键攻击，数字键 1-9 切换武器，B 打开背包，R 重开。打怪掉落金币，游戏结束时结算给助手。</div>
+      </section>
+      <section id="pet-todo" class="pet-section hidden">
+        <div class="coin-header"><span class="coin-icon">📋</span><span>待办事项</span><span id="todo-stat" class="tip">0 项待办</span></div>
+        <p class="tip">把要做的事记下来，完成后勾掉。完成待办可获得金币奖励（高优先级 +10 / 中 +5 / 低 +3）。</p>
+        <div class="todo-add">
+          <input id="todo-input" type="text" placeholder="要做什么？输入后回车添加…" maxlength="200">
+          <select id="todo-priority" title="优先级">
+            <option value="high">🔴 高</option>
+            <option value="mid" selected>🟡 中</option>
+            <option value="low">🟢 低</option>
+          </select>
+          <button class="primary-btn" id="todo-add-btn">＋ 添加</button>
+        </div>
+        <div class="todo-list" id="todo-list"></div>
+        <div class="todo-footer">
+          <button class="ghost-btn" id="todo-clear">🧹 清除已完成</button>
+        </div>
       </section>
     </main>
   </div>

@@ -106,6 +106,11 @@ contextBridge.exposeInMainWorld('api', {
   petFpsGet: () => ipcRenderer.invoke('get-pet-fps'),
   petFpsSet: (v) => ipcRenderer.invoke('set-pet-fps', v),
   annotateToggle: () => ipcRenderer.invoke('annotate-toggle'),
+  todoList: () => ipcRenderer.invoke('todo-list'),
+  todoAdd: (text, priority) => ipcRenderer.invoke('todo-add', text, priority),
+  todoToggle: (id) => ipcRenderer.invoke('todo-toggle', id),
+  todoDelete: (id) => ipcRenderer.invoke('todo-delete', id),
+  todoClearDone: () => ipcRenderer.invoke('todo-clear-done'),
   petSettingsGet: () => ipcRenderer.invoke('pet-settings-get'),
   petSettingsSet: (key, value) => ipcRenderer.invoke('pet-settings-set', key, value)
 });

@@ -58,6 +58,7 @@ let mdWindow = null;                // Markdown 预览窗口
 let aiWindow = null;                // AI 助手聊天窗口
 let aiConfig = { baseUrl: '', apiKey: '', model: '', systemPrompt: '' }; // AI 助手配置（存 settings.json）
 let aiMemory = {};                  // AI 助手长期记忆 { key: value }
+let todos = [];                     // 助手待办事项 [{id,text,done,priority,createdAt,doneAt}]
 let gameState = defaultGameState(); // 助手小游戏状态（钓鱼/闯关）
 let dailyData = { lastCheckin: '', streak: 0, tasks: {}, taskDate: '' };  // 签到与每日任务
 // 经济系统：金币 / 背包 / 体力 / 打工
@@ -87,6 +88,7 @@ function loadSettings() {
     if (s.petBond && typeof s.petBond === 'object') petBond = s.petBond;
     if (s.aiConfig && typeof s.aiConfig === 'object') aiConfig = Object.assign(aiConfig, s.aiConfig);
     if (s.aiMemory && typeof s.aiMemory === 'object') aiMemory = s.aiMemory;
+    if (Array.isArray(s.todos)) todos = s.todos.filter(t => t && t.text);
     if (s.gameState && typeof s.gameState === 'object') {
       gameState = Object.assign(defaultGameState(), s.gameState);
       if (!gameState.fish) gameState.fish = defaultGameState().fish;
@@ -148,7 +150,7 @@ function saveSettings() {
     petTheme, uiTheme, petMode, live2dModel, live2dSize, followSpeed, eyeSpeed,
     followMouse: phys.follow, favorites, switchGroups, switchGroup, petRunMode,
     switchInterval, petGrowth, petBond, noteText, dailyData,
-    coins, inventory, workState, gameState, aiConfig, aiMemory, bagSlots, clipboardWatch: clipboardWatchEnabled,
+    coins, inventory, workState, gameState, aiConfig, aiMemory, todos, bagSlots, clipboardWatch: clipboardWatchEnabled,
     outfitFamilies: OUTFIT_FAMILIES, customNames: MODEL_NAMES, desktopGroups, desktopItemMap, drawerStyle, drawerRoot, petFps,
     levelSystem: levelSystemKey, updateCommit, autoUpdateCheck, lastVersion
   })); } catch (e) {}
@@ -3766,6 +3768,32 @@ ipcMain.handle('set-pet-fps', (event, v) => {
   return { ok: true, effective: effectivePetFps() };
 });
 // ===== 助手设置（设置页统一读写，右键菜单只留高频操作）=====
+// ===== 助手待办事项 =====
+ipcMain.handle('todo-list', () => todos.slice().sort((a, b) => {
+  if (a.done !== b.done) return a.done ? 1 : -1;
+  const pw = { high: 0, mid: 1, low: 2 };
+  return (pw[a.priority] ?? 1) - (pw[b.priority] ?? 1) || (b.createdAt || 0) - (a.createdAt || 0);
+}));
+ipcMain.handle('todo-add', (e, text, priority) => {
+  const t = String(text || '').trim();
+  if (!t) return { ok: false, msg: '待办内容不能为空' };
+  const item = { id: Date.now() + '_' + Math.random().toString(36).slice(2, 6), text: t.slice(0, 200), done: false, priority: ['high','mid','low'].includes(priority) ? priority : 'mid', createdAt: Date.now(), doneAt: 0 };
+  todos.push(item); saveSettings();
+  return { ok: true, item };
+});
+ipcMain.handle('todo-toggle', (e, id) => {
+  const t = todos.find(x => x.id === id);
+  if (!t) return { ok: false, msg: '待办不存在' };
+  t.done = !t.done;
+  t.doneAt = t.done ? Date.now() : 0;
+  let reward = 0;
+  if (t.done) { reward = t.priority === 'high' ? 10 : (t.priority === 'low' ? 3 : 5); coins += reward; }
+  saveSettings();
+  return { ok: true, done: t.done, reward };
+});
+ipcMain.handle('todo-delete', (e, id) => { todos = todos.filter(x => x.id !== id); saveSettings(); return { ok: true }; });
+ipcMain.handle('todo-clear-done', () => { const n = todos.filter(x => x.done).length; todos = todos.filter(x => !x.done); saveSettings(); return { ok: true, count: n }; });
+
 ipcMain.handle('annotate-toggle', () => { try { toggleAnnotate(); } catch (e) {} return { ok: true }; });
 ipcMain.handle('pet-settings-get', () => ({
   petMode, petTheme, live2dModel, live2dSize, eyeSpeed, followSpeed,
