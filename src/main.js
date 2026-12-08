@@ -3707,6 +3707,7 @@ ipcMain.handle('ai-chat', (e, text) => ai.chat(text));
 ipcMain.handle('ai-config', () => aiConfig);
 ipcMain.handle('ai-config-set', (e, cfg) => { aiConfig = Object.assign(aiConfig, cfg || {}); saveSettings(); return { ok: true }; });
 ipcMain.handle('ai-test', () => ai.testConfig());
+ipcMain.handle('ai-models', (e, cfg) => ai.listModels(cfg));
 ipcMain.handle('ai-clear', () => { ai.clearHistory(); return { ok: true }; });
 ipcMain.handle('ai-memory', () => aiMemory);
 ipcMain.handle('ai-open', () => { openAiWindow(); return { ok: true }; });

@@ -84,6 +84,28 @@
     updateStatus();
     addMsg('assistant', '设置已保存，现在可以聊天啦～');
   };
+  // 获取模型列表（用当前输入框里的值，不要求先保存）
+  $('#btnModels').onclick = async () => {
+    const cfg = {
+      baseUrl: $('#cfgUrl').value.trim(), apiKey: $('#cfgKey').value.trim()
+    };
+    if (!cfg.baseUrl || !cfg.apiKey) { $('#testResult').textContent = '❌ 请先填 API 地址和 Key'; return; }
+    $('#testResult').textContent = '正在获取模型列表…';
+    $('#btnModels').disabled = true;
+    try {
+      const r = await window.api.aiModels(cfg);
+      if (r.ok && r.models && r.models.length) {
+        $('#modelList').innerHTML = r.models.map(m => `<option value="${m.replace(/"/g, '&quot;')}">`).join('');
+        $('#testResult').textContent = `✅ 找到 ${r.models.length} 个模型，点模型名输入框即可选择`;
+        // 如果当前模型名不在列表里，自动选第一个
+        if (!r.models.includes($('#cfgModel').value.trim())) $('#cfgModel').value = r.models[0];
+      } else {
+        $('#testResult').textContent = '❌ ' + (r.error || '没有获取到模型');
+      }
+    } catch (e) { $('#testResult').textContent = '❌ ' + e.message; }
+    $('#btnModels').disabled = false;
+  };
+
   $('#btnTest').onclick = async () => {
     const cfg = {
       baseUrl: $('#cfgUrl').value.trim(), apiKey: $('#cfgKey').value.trim(),

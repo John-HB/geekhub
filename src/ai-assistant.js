@@ -221,7 +221,53 @@ ${cfg.systemPrompt || ''}`;
       .catch(e => ({ ok: false, error: e.message }));
   }
 
-  return { chat, clearHistory, getHistory, testConfig, TOOLS };
+  // 从 API 拉取可用模型列表（OpenAI 兼容 /models 端点）
+  // cfgOverride 允许先保存用户刚输入但还没点"保存"的 URL/Key
+  function listModels(cfgOverride) {
+    return new Promise((resolve) => {
+      const cfg = Object.assign({}, ctx.getConfig(), cfgOverride || {});
+      if (!cfg.baseUrl || !cfg.apiKey) {
+        return resolve({ ok: false, error: '请先填写 API 地址和 Key' });
+      }
+      let u;
+      try { u = new URL(cfg.baseUrl); } catch (e) { return resolve({ ok: false, error: 'API 地址格式不对' }); }
+      const isHttps = u.protocol === 'https:';
+      const mod = isHttps ? https : http;
+      // /v1 结尾 → /v1/models；没有 /v1 → 补 /v1/models（OpenAI 兼容惯例）
+      let base = u.pathname.replace(/\/+$/, '');
+      if (!base.endsWith('/v1')) base += '/v1';
+      const path = base + '/models' + u.search;
+      const req = mod.request({
+        hostname: u.hostname,
+        port: u.port || (isHttps ? 443 : 80),
+        path,
+        method: 'GET',
+        headers: { 'Authorization': 'Bearer ' + cfg.apiKey, 'Accept': 'application/json' },
+        timeout: 20000
+      }, (res) => {
+        const chunks = [];
+        res.on('data', c => chunks.push(c));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf-8');
+          if (res.statusCode < 200 || res.statusCode >= 300) {
+            let msg = text.slice(0, 200);
+            try { const j = JSON.parse(text); msg = (j.error && (j.error.message || j.error)) || msg; } catch (e) {}
+            return resolve({ ok: false, error: `HTTP ${res.statusCode}: ${msg}` });
+          }
+          try {
+            const j = JSON.parse(text);
+            const models = (j.data || []).map(m => m.id).filter(Boolean).sort();
+            resolve({ ok: true, models });
+          } catch (e) { resolve({ ok: false, error: '返回格式无法识别: ' + text.slice(0, 150) }); }
+        });
+      });
+      req.on('timeout', () => { req.destroy(); resolve({ ok: false, error: '获取模型列表超时' }); });
+      req.on('error', e => resolve({ ok: false, error: e.message }));
+      req.end();
+    });
+  }
+
+  return { chat, clearHistory, getHistory, testConfig, listModels, TOOLS };
 }
 
 module.exports = { createAssistant, TOOLS };

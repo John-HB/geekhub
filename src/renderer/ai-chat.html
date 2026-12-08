@@ -80,8 +80,12 @@
     </div>
     <label>API Key</label>
     <input id="cfgKey" type="password" placeholder="sk-...">
-    <label>模型名</label>
-    <input id="cfgModel" placeholder="deepseek-chat">
+    <label>模型名（点「获取模型」自动列出，也可手动输入）</label>
+    <div style="display:flex;gap:6px">
+      <input id="cfgModel" list="modelList" placeholder="deepseek-chat" style="flex:1">
+      <datalist id="modelList"></datalist>
+      <button type="button" id="btnModels" style="padding:0 12px;white-space:nowrap;border:1px solid var(--border);background:#fff;border-radius:6px;cursor:pointer;font-size:12px;color:var(--accent)">⇩ 获取模型</button>
+    </div>
     <label>自定义人设（可选）</label>
     <textarea id="cfgPrompt" placeholder="例如：你说话像个小猫咪，喜欢用喵~结尾"></textarea>
     <div class="test-result" id="testResult"></div>
