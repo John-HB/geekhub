@@ -4,20 +4,20 @@
 <meta charset="UTF-8">
 <title>GeekHub 更新日志</title>
 <style>
-  body { margin:0; background:#1e1e1e; color:#e8e8e8; font-family:'Microsoft YaHei',sans-serif; font-size:14px; }
-  .head { padding:16px 24px; border-bottom:1px solid #333; display:flex; align-items:center; justify-content:space-between; }
+  body { margin:0; background:#0f1117; color:#e6e9f2; font-family:'Microsoft YaHei',sans-serif; font-size:14px; }
+  .head { padding:16px 24px; border-bottom:1px solid #2a3040; display:flex; align-items:center; justify-content:space-between; background:#12141c; }
   .head h2 { margin:0; font-size:17px; }
-  .head a { color:#0a84ff; font-size:12px; text-decoration:none; }
+  .head a { color:#7c9cff; font-size:12px; text-decoration:none; }
   #body { padding:18px 26px 40px; line-height:1.75; max-width:900px; margin:0 auto; }
   #body h1 { font-size:22px; margin:8px 0 16px; }
-  #body h2 { font-size:16px; color:#5ac8fa; margin:24px 0 8px; padding-bottom:5px; border-bottom:1px solid #333; }
-  #body h3 { font-size:14px; color:#ffd60a; margin:16px 0 6px; }
+  #body h2 { font-size:16px; color:#8a9fff; margin:24px 0 8px; padding-bottom:5px; border-bottom:1px solid #2a3040; }
+  #body h3 { font-size:14px; color:#f6c445; margin:16px 0 6px; }
   #body ul { margin:4px 0 4px 0; padding-left:22px; }
   #body li { margin:3px 0; }
-  #body p { color:#bbb; margin:6px 0; }
-  #body code { background:#2a2a2a; padding:1px 5px; border-radius:4px; font-size:12px; }
+  #body p { color:#aab0c0; margin:6px 0; }
+  #body code { background:#1d2130; padding:1px 5px; border-radius:4px; font-size:12px; color:#c9b8ff; }
   .err { color:#ff8d88; }
-  .tip { color:#888; }
+  .tip { color:#8b91a7; }
 </style>
 </head>
 <body>
@@ -34,7 +34,7 @@
     return esc(s)
       .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
       .replace(/`(.+?)`/g, '<code>$1</code>')
-      .replace(/\[(.+?)\]\((.+?)\)/g, '<a href="$2" target="_blank" style="color:#0a84ff">$1</a>');
+      .replace(/\[(.+?)\]\((.+?)\)/g, '<a href="$2" target="_blank" style="color:#7c9cff">$1</a>');
   }
   function render(md) {
     const lines = md.split(/\r?\n/);

@@ -269,7 +269,7 @@ async function refreshGrowth() {
     const g = await window.api.growth();
     const rm = await window.api.runMode();
     const src = await window.api.switchSources();
-    const color = g.color || REALM_COLORS[g.realmIndex] || '#007acc';
+    const color = g.color || REALM_COLORS[g.realmIndex] || '#7c5cff';
     // 境界名 / 星级 / 阶数
     $('#grow-realm').textContent = g.realm || '斗者';
     $('#grow-realm').style.color = color;
