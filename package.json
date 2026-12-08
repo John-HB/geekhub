@@ -19,6 +19,7 @@
     "files": [
       "src/**/*",
       "package.json",
+      "version.json",
       "dye_model.py",
       "dye_mao.py"
     ],
