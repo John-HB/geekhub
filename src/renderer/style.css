@@ -369,6 +369,19 @@ body {
 /* ===== 设置页 ===== */
 .settings-page { padding:24px 28px; overflow-y:auto; }
 .settings-page h2 { margin:0 0 20px; font-size:22px; font-weight:700; }
+/* 页面主标题统一装饰 */
+.settings-page h2,
+.efficiency-page h2,
+.monitor-head h2 {
+  padding-bottom: 12px; position: relative;
+}
+.settings-page h2::after,
+.efficiency-page h2::after,
+.monitor-head h2::after {
+  content: ""; position: absolute; left: 0; bottom: 0;
+  width: 40px; height: 3px; border-radius: 2px;
+  background: var(--accent-grad);
+}
 .settings-card {
   background: var(--card); border:1px solid var(--border); border-radius: var(--radius);
   padding:20px 24px; margin-bottom:14px; max-width:820px;
