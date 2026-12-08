@@ -3622,17 +3622,31 @@ function aiExecTool(action, arg) {
   try {
     if (action === 'open') {
       const name = String(arg || '').toLowerCase();
+      // 独立窗口类
+      if (name.includes('待办')) { openTodoWindow(); return { ok: true, msg: '已打开待办事项窗口' }; }
       if (name.includes('便签')) { openNoteWindow(); return { ok: true, msg: '已打开便签' }; }
-      if (name.includes('markdown') || name.includes('md')) { openMdWindow(); return { ok: true, msg: '已打开 Markdown 预览器' }; }
-      if (name.includes('ai') || name.includes('助手')) { openAiWindow(); return { ok: true, msg: '已打开 AI 助手' }; }
-      if (name.includes('监控')) { showMainWindow(); if (mainWindow) mainWindow.webContents.send('goto-page', 'monitor'); return { ok: true, msg: '已打开系统监控' }; }
-      if (name.includes('寻宝') || name.includes('游戏')) { showMainWindow(); return { ok: true, msg: '已打开主界面，请到助手系统→像素寻宝' }; }
-      if (name.includes('工具市场')) { showMainWindow(); return { ok: true, msg: '已打开主界面，请到工具市场' }; }
+      if (name.includes('markdown') || (name.includes('md') && name.includes('预览'))) { openMdWindow(); return { ok: true, msg: '已打开 Markdown 预览器' }; }
+      if (name.includes('标注') || name.includes('教鞭')) { toggleAnnotate(); return { ok: true, msg: '已打开屏幕标注' }; }
+      if (/^(ai助手|ai聊天|智能助手|和助手说话|聊天)$/.test(name) || name.includes('ai助手')) { openAiWindow(); return { ok: true, msg: '已打开 AI 助手' }; }
+      // 主界面页面类：goto 'page' 或 'pet:sub'
+      const goto = (page, label) => { showMainWindow(); if (mainWindow) mainWindow.webContents.send('goto-page', page); return { ok: true, msg: '已打开' + label }; };
+      const pageMap = [
+        ['监控', 'monitor', '系统监控'], ['系统信息', 'monitor', '系统监控'],
+        ['工具市场', 'toolmarket', '工具市场'], ['模型市场', 'market', '模型市场'],
+        ['工具类', 'tools', '工具类'], ['桌面整理', 'desktop', '桌面整理'],
+        ['设置', 'settings', '设置'],
+        ['像素寻宝', 'pet:quest', '像素寻宝'], ['寻宝', 'pet:quest', '像素寻宝'], ['游戏', 'pet:quest', '像素寻宝'],
+        ['成长档案', 'pet:growth', '成长档案'], ['修炼', 'pet:growth', '成长档案'], ['境界', 'pet:growth', '成长档案'],
+        ['角色管理', 'pet:models', '角色管理'], ['金币商店', 'pet:shop', '金币商店'], ['商店', 'pet:shop', '金币商店'],
+        ['背包', 'pet:bag', '我的背包'], ['装扮', 'pet:dress', '装扮评分'], ['打工', 'pet:work', '打工中心'],
+        ['助手系统', 'pet', '助手系统'], ['助手页', 'pet', '助手系统']
+      ];
+      for (const [kw, page, label] of pageMap) if (name.includes(kw)) return goto(page, label);
       // 按名字搜工具
       const tools = scanTools(getToolsDir()).categories.flatMap(c => c.tools);
       const t = tools.find(x => x.name && x.name.toLowerCase().includes(name));
       if (t) return launchTool(t);
-      return { ok: false, msg: '没找到叫「' + arg + '」的工具' };
+      return { ok: false, msg: '没找到叫「' + arg + '」的工具。可打开：待办、便签、AI助手、屏幕标注、系统监控、工具市场、模型市场、设置、像素寻宝、成长档案、角色管理、金币商店、背包、装扮评分、打工中心' };
     }
     if (action === 'model') {
       const name = String(arg || '');

@@ -20,10 +20,10 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'open_tool',
-      description: '按名称打开/启动 GeekHub 里的工具或页面',
+      description: '按名称打开 GeekHub 里的独立窗口、页面或工具市场里的工具。用户说"打开XX"时必须调用此工具，不要只回话说打不开。',
       parameters: {
         type: 'object',
-        properties: { name: { type: 'string', description: '工具名或页面名，如 便签、Markdown预览器、系统监控、工具市场、像素寻宝' } },
+        properties: { name: { type: 'string', description: '支持：待办事项、便签、Markdown预览器、AI助手、屏幕标注、系统监控、工具市场、模型市场、工具类、桌面整理、设置、像素寻宝、成长档案、角色管理、金币商店、背包、装扮评分、打工中心、助手系统，以及工具市场里任意工具名' } },
         required: ['name']
       }
     }
@@ -150,7 +150,8 @@ function createAssistant(ctx) {
 你可以调用工具来感知电脑状态、帮用户操作软件、记住重要信息。工具调用要主动但不要滥用。
 如果用户问你现在的状态/时间在干嘛，用 get_desktop_status 查真实数据，不要编造。
 如果用户让你记住什么，用 remember 工具；让你忘记，用 forget。
-用户说"打开XX""切到XX""清理内存"这类要求时，调用相应工具去做，不要只说"好的"。${memText}
+用户说"打开XX""切到XX""清理内存"这类要求时，调用相应工具去做，不要只说"好的"。
+【重要】用户要求打开 GeekHub 的任何功能（包括待办事项、助手系统里的小页面、右键菜单里的功能、设置页等），都要调用 open_tool 尝试，不要回答"我打不开""我没有这个工具""你得手动点"——你确实有 open_tool 能打开这些！即使不确定名字，也要试着调用一次。${memText}
 ${cfg.systemPrompt || ''}`;
   }
 

@@ -1,6 +1,6 @@
 {
-  "version": "1.1.27",
+  "version": "1.1.28",
   "name": "GeekHub",
-  "notes": "全局禁用默认菜单栏",
+  "notes": "修复AI助手打不开工具和页面",
   "commit": ""
 }

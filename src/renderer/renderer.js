@@ -253,6 +253,16 @@ function switchPage(page) {
   if (page === 'settings') refreshSettings();
 }
 document.querySelectorAll('.topnav-item').forEach(b => b.onclick = () => switchPage(b.dataset.page));
+// 主进程让渲染层跳到指定页面（AI 助手打开工具 / 右键助手设置）
+// 格式：'page' 或 'page:sub'（如 pet:shop 表示助手页→金币商店）
+if (window.api.onGotoPage) window.api.onGotoPage((target) => {
+  const [page, sub] = String(target || '').split(':');
+  switchPage(page);
+  if (page === 'pet' && sub) {
+    const nav = document.querySelector('[data-pet="' + sub + '"]');
+    if (nav) nav.click();
+  }
+});
 
 async function refreshGrowth() {
   try {
