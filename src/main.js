@@ -2532,8 +2532,10 @@ ipcMain.on('ball-state', (event, state) => {
   ballWindow.webContents.send('set-pet', path.join(PET_DIR, state + '.png').replace(/\\/g, '/'));
 });
 ipcMain.on('ball-menu', () => {
+  // 精简版右键：只保留高频操作，其余设置移到「设置 → 助手外观与行为」
   const m = Menu.buildFromTemplate([
     { label: '🤖 跟助手说句话…', click: () => openAiWindow() },
+    { label: '打开 GeekHub', click: showMainWindow },
     { type: 'separator' },
     { label: '🗂 显示/隐藏桌面抽屉', click: () => showDrawer() },
     { label: (isFavorite(live2dModel) ? '♥ 取消喜欢' : '♡ 加入喜欢'), click: () => { toggleFavorite(live2dModel); } },
@@ -2544,75 +2546,10 @@ ipcMain.on('ball-menu', () => {
           }))
         : [{ label: '（还没有收藏，点上面「加入喜欢」）', enabled: false }] },
     { type: 'separator' },
-    { label: '🎭 表情演示（依次播放全部表情）', click: () => {
+    { label: '🎭 表情演示', click: () => {
         if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('ball-expression-demo');
       } },
-    { label: '打开 GeekHub', click: showMainWindow },
-    { label: '隐藏悬浮球', click: hideBall },
-    {
-      label: '跟随鼠标', type: 'checkbox', checked: phys.follow,
-      click: (item) => {
-        phys.follow = item.checked;
-        saveSettings_follow(phys.follow);
-        phys.mode = phys.follow ? 'follow' : 'idle';
-        if (ballWindow && !ballWindow.isDestroyed()) {
-          ballWindow.webContents.send('ball-fx', phys.follow ? 'happy' : 'idle');
-        }
-      }
-    },
-    {
-      label: '眼动速度',
-      submenu: [
-        { label: '慢（温柔凝视）' + (eyeSpeed === 'slow' ? '  ✓' : ''), click: () => { eyeSpeed = 'slow'; saveSettings(); if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('eye-speed-changed', 'slow'); } },
-        { label: '中' + (eyeSpeed === 'normal' ? '  ✓' : ''), click: () => { eyeSpeed = 'normal'; saveSettings(); if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('eye-speed-changed', 'normal'); } },
-        { label: '快（瞬间看过去）' + (eyeSpeed === 'fast' ? '  ✓' : ''), click: () => { eyeSpeed = 'fast'; saveSettings(); if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('eye-speed-changed', 'fast'); } }
-      ]
-    },
-    ...(phys.follow ? [{
-      label: '跟随速度',
-      submenu: [
-        { label: '慢（慵懒地飘）' + (followSpeed === 'slow' ? '  ✓' : ''), click: () => { followSpeed = 'slow'; saveSettings(); } },
-        { label: '中' + (followSpeed === 'normal' ? '  ✓' : ''), click: () => { followSpeed = 'normal'; saveSettings(); } },
-        { label: '快（紧贴鼠标）' + (followSpeed === 'fast' ? '  ✓' : ''), click: () => { followSpeed = 'fast'; saveSettings(); } }
-      ]
-    }] : []),
-    { label: '扔出去！', click: () => throwBall((Math.random() > 0.5 ? 1 : -1) * (500 + Math.random() * 600), -(600 + Math.random() * 500)) },
-    { type: 'separator' },
-    {
-      label: '助手模式',
-      submenu: [
-        { label: 'Live2D 少女' + (petMode === 'live2d' ? '  ✓' : ''), click: () => setPetMode('live2d') },
-        { label: '简笔画少女' + (petMode === 'girl' ? '  ✓' : ''), click: () => setPetMode('girl') },
-        { label: '头像图片' + (petMode === 'image' ? '  ✓' : ''), click: () => setPetMode('image') },
-        { label: 'AI 助手（敬请期待）', enabled: false }
-      ]
-    },
-    ...(petMode === 'image' ? [{
-      label: '切换助手',
-      submenu: petThemes().map(t => ({
-        label: t + (t === petTheme ? '  ✓' : ''),
-        click: () => setPetTheme(t)
-      }))
-    }] : []),
-    ...(petMode === 'live2d' ? [{
-      label: '选择助手…', click: openPicker
-    }, {
-      label: 'Live2D 角色',
-      submenu: live2dModels().map(m => ({
-        label: m + (m === live2dModel ? '  ✓' : ''),
-        click: () => setLive2dModel(m)
-      }))
-    }, {
-      label: '助手大小',
-      submenu: [
-        { label: '小' + (live2dSize === 'small' ? '  ✓' : ''), click: () => setLive2dSize('small') },
-        { label: '中' + (live2dSize === 'medium' ? '  ✓' : ''), click: () => setLive2dSize('medium') },
-        { label: '大' + (live2dSize === 'large' ? '  ✓' : ''), click: () => setLive2dSize('large') },
-        { label: '特大' + (live2dSize === 'xlarge' ? '  ✓' : ''), click: () => setLive2dSize('xlarge') }
-      ]
-    }] : []),
-    { type: 'separator' },
-    { label: '屏幕标注（教鞭）Alt+Z', click: () => { try { toggleAnnotate(); } catch (e) {} } },
+    { label: '⚙️ 助手设置…', click: () => { showMainWindow(); if (mainWindow) mainWindow.webContents.send('goto-page', 'settings'); } },
     { type: 'separator' },
     { label: '退出', click: () => { quitting = true; app.quit(); } }
   ]);
@@ -3826,6 +3763,44 @@ ipcMain.handle('set-pet-fps', (event, v) => {
   saveSettings();
   if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('pet-fps-changed', effectivePetFps());
   return { ok: true, effective: effectivePetFps() };
+});
+// ===== 助手设置（设置页统一读写，右键菜单只留高频操作）=====
+ipcMain.handle('pet-settings-get', () => ({
+  petMode, petTheme, live2dModel, live2dSize, eyeSpeed, followSpeed,
+  follow: phys.follow, fps: petFps,
+  themes: petThemes(),
+  models: live2dModels().map(n => ({ name: n, display: modelDisplayName(n) }))
+}));
+ipcMain.handle('pet-settings-set', (event, key, value) => {
+  try {
+    switch (key) {
+      case 'eyeSpeed':
+        eyeSpeed = value; saveSettings(); refreshTray();
+        if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('eye-speed-changed', value);
+        break;
+      case 'follow':
+        phys.follow = !!value; saveSettings_follow(phys.follow);
+        phys.mode = phys.follow ? 'follow' : 'idle';
+        if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('ball-fx', phys.follow ? 'happy' : 'idle');
+        break;
+      case 'followSpeed':
+        followSpeed = value; saveSettings(); break;
+      case 'petMode':
+        setPetMode(value); break;
+      case 'petSize':
+        setLive2dSize(value); break;
+      case 'petTheme':
+        setPetTheme(value); break;
+      case 'model':
+        setLive2dModel(value); break;
+      case 'hideBall':
+        hideBall(); break;
+      case 'throwBall':
+        throwBall((Math.random() > 0.5 ? 1 : -1) * (500 + Math.random() * 600), -(600 + Math.random() * 500)); break;
+      default: return { ok: false, msg: '未知设置项：' + key };
+    }
+    return { ok: true };
+  } catch (e) { return { ok: false, error: e.message }; }
 });
 ipcMain.on('ui-theme-set', (event, t) => { if (t === 'dark' || t === 'light') setUiTheme(t); });
 ipcMain.on('set-eye-speed', (event, v) => {

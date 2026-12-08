@@ -1,6 +1,6 @@
 {
-  "version": "1.1.22",
+  "version": "1.1.23",
   "name": "GeekHub",
-  "notes": "修复AI设置页不回填已保存配置",
+  "notes": "精简助手右键菜单,设置挪到设置页",
   "commit": ""
 }

@@ -104,5 +104,7 @@ contextBridge.exposeInMainWorld('api', {
   switchSources: () => ipcRenderer.invoke('switch-sources'),
   openGroupManager: () => ipcRenderer.invoke('open-group-manager'),
   petFpsGet: () => ipcRenderer.invoke('get-pet-fps'),
-  petFpsSet: (v) => ipcRenderer.invoke('set-pet-fps', v)
+  petFpsSet: (v) => ipcRenderer.invoke('set-pet-fps', v),
+  petSettingsGet: () => ipcRenderer.invoke('pet-settings-get'),
+  petSettingsSet: (key, value) => ipcRenderer.invoke('pet-settings-set', key, value)
 });

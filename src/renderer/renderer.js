@@ -1084,6 +1084,55 @@ document.querySelectorAll('#fps-row [data-fps]').forEach(b => b.onclick = async 
 });
 refreshFpsRow();
 
+// ===== 助手外观与行为（从右键菜单挪过来的设置） =====
+async function refreshPetSettings() {
+  try {
+    const s = await window.api.petSettingsGet();
+    document.querySelectorAll('[data-petmode]').forEach(b => b.classList.toggle('active', b.dataset.petmode === s.petMode));
+    document.querySelectorAll('[data-eye]').forEach(b => b.classList.toggle('active', b.dataset.eye === s.eyeSpeed));
+    document.querySelectorAll('[data-size]').forEach(b => b.classList.toggle('active', b.dataset.size === s.live2dSize));
+    const follow = $('#chk-follow'); if (follow) follow.checked = !!s.follow;
+    const fs = $('#set-follow-speed'); if (fs) fs.value = s.followSpeed || 'normal';
+    // 头像主题
+    const themeGroup = $('#theme-group'), themeRow = $('#pet-theme-row');
+    if (themeGroup && themeRow) {
+      themeGroup.style.display = s.petMode === 'image' ? '' : 'none';
+      themeRow.innerHTML = (s.themes || []).map(t => `<button class="ghost-btn" data-theme="${t}">${t}${t === s.petTheme ? ' ✓' : ''}</button>`).join('');
+      themeRow.querySelectorAll('[data-theme]').forEach(b => b.onclick = async () => {
+        await window.api.petSettingsSet('petTheme', b.dataset.theme); refreshPetSettings(); toast('头像主题：' + b.dataset.theme);
+      });
+    }
+    // Live2D 角色下拉
+    const sel = $('#set-live2d-model');
+    if (sel) {
+      sel.innerHTML = (s.models || []).map(m => `<option value="${m.name}">${m.display}</option>`).join('');
+      sel.value = s.live2dModel;
+    }
+  } catch (e) { console.error('refreshPetSettings', e); }
+}
+document.querySelectorAll('[data-petmode]').forEach(b => b.onclick = async () => {
+  await window.api.petSettingsSet('petMode', b.dataset.petmode); refreshPetSettings();
+});
+document.querySelectorAll('[data-eye]').forEach(b => b.onclick = async () => {
+  await window.api.petSettingsSet('eyeSpeed', b.dataset.eye); refreshPetSettings(); toast('眼动速度已更新');
+});
+document.querySelectorAll('[data-size]').forEach(b => b.onclick = async () => {
+  await window.api.petSettingsSet('petSize', b.dataset.size); refreshPetSettings(); toast('助手大小已更新');
+});
+if ($('#chk-follow')) $('#chk-follow').onchange = async e => {
+  await window.api.petSettingsSet('follow', e.target.checked); toast(e.target.checked ? '助手开始跟随鼠标' : '助手已固定');
+};
+if ($('#set-follow-speed')) $('#set-follow-speed').onchange = async e => {
+  await window.api.petSettingsSet('followSpeed', e.target.value); toast('跟随速度已更新');
+};
+if ($('#set-live2d-model')) $('#set-live2d-model').onchange = async e => {
+  await window.api.petSettingsSet('model', e.target.value); toast('已切换角色');
+};
+if ($('#btn-throw')) $('#btn-throw').onclick = async () => { await window.api.petSettingsSet('throwBall', 1); };
+if ($('#btn-hide-ball')) $('#btn-hide-ball').onclick = async () => { await window.api.petSettingsSet('hideBall', 1); };
+if ($('#btn-open-picker')) $('#btn-open-picker').onclick = () => window.api.openPicker();
+refreshPetSettings();
+
 // ===== 软件更新（代码热更新） =====
 let _updLatest = null;
 const $upd = id => document.getElementById(id);

@@ -391,6 +391,54 @@
       </div>
 
       <div class="settings-card">
+        <h3>助手外观与行为</h3>
+        <p class="tip">原来在助手右键菜单里的设置都挪到这里了。右键菜单只保留常用操作。</p>
+        <div class="setting-group"><span class="setting-label">显示模式</span>
+          <div class="setting-row" id="pet-mode-row">
+            <button class="ghost-btn" data-petmode="live2d">Live2D 少女</button>
+            <button class="ghost-btn" data-petmode="girl">简笔画少女</button>
+            <button class="ghost-btn" data-petmode="image">头像图片</button>
+          </div>
+        </div>
+        <div class="setting-group"><span class="setting-label">眼动速度</span>
+          <div class="setting-row" id="eye-row">
+            <button class="ghost-btn" data-eye="slow">慢</button>
+            <button class="ghost-btn" data-eye="normal">中</button>
+            <button class="ghost-btn" data-eye="fast">快</button>
+          </div>
+        </div>
+        <div class="setting-group"><span class="setting-label">跟随鼠标</span>
+          <div class="setting-row">
+            <label class="desk-switch"><input type="checkbox" id="chk-follow"> 开启跟随</label>
+            <select id="set-follow-speed" title="跟随速度">
+              <option value="slow">慢（慵懒地飘）</option>
+              <option value="normal">中</option>
+              <option value="fast">快（紧贴鼠标）</option>
+            </select>
+            <button class="ghost-btn" id="btn-throw">🎾 扔出去</button>
+            <button class="ghost-btn" id="btn-hide-ball">隐藏悬浮球</button>
+          </div>
+        </div>
+        <div class="setting-group"><span class="setting-label">助手大小</span>
+          <div class="setting-row" id="pet-size-row">
+            <button class="ghost-btn" data-size="small">小</button>
+            <button class="ghost-btn" data-size="medium">中</button>
+            <button class="ghost-btn" data-size="large">大</button>
+            <button class="ghost-btn" data-size="xlarge">特大</button>
+          </div>
+        </div>
+        <div class="setting-group" id="theme-group"><span class="setting-label">头像主题</span>
+          <div class="setting-row" id="pet-theme-row"></div>
+        </div>
+        <div class="setting-group"><span class="setting-label">Live2D 角色</span>
+          <div class="setting-row">
+            <select id="set-live2d-model" title="选择角色"></select>
+            <button class="ghost-btn" id="btn-open-picker">🎀 选择助手…</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-card">
         <h3>软件更新</h3>
         <p class="tip" id="upd-tip">检查 GitHub 上的最新版本；只下载有变化的文件（增量更新），模型和工具不受影响。</p>
         <div class="setting-row">
@@ -406,7 +454,7 @@
 
       <div class="settings-card">
         <h3>说明</h3>
-        <p class="tip">助手的速度、大小、眼动等设置请在托盘或助手右键菜单中调整；本页只做全局快捷设置。</p>
+        <p class="tip">所有助手设置都在本页「助手外观与行为」；桌面右键菜单只保留常用操作。按 Ctrl+Alt+A 可随时唤起 AI 助手。</p>
       </div>
     </main>
   </div>
