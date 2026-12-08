@@ -209,6 +209,163 @@ const TOOLS = [
         required: ['query']
       }
     }
+  },
+  // ============ 扩展桌面能力（第二批） ============
+  {
+    type: 'function',
+    function: {
+      name: 'get_system_info',
+      description: '查看电脑硬件信息：CPU 型号、内存总量、操作系统版本、主机名、运行时长',
+      parameters: { type: 'object', properties: {}, required: [] }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_battery',
+      description: '查看电池电量与是否在充电（笔记本才有意义）',
+      parameters: { type: 'object', properties: {}, required: [] }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_files',
+      description: '列出某个文件夹里的文件和子文件夹（默认当前工作目录）',
+      parameters: {
+        type: 'object',
+        properties: { path: { type: 'string', description: '要列出的文件夹路径，留空列出用户主目录' } },
+        required: []
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'empty_trash',
+      description: '清空回收站（会永久删除回收站里的内容，调用前最好先提醒用户）',
+      parameters: { type: 'object', properties: {}, required: [] }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'take_screenshot',
+      description: '截取当前屏幕并保存为图片文件',
+      parameters: {
+        type: 'object',
+        properties: { save_path: { type: 'string', description: '保存路径，留空保存到桌面截图.png' } },
+        required: []
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_processes',
+      description: '列出占用内存最多的前若干个进程（按内存排序），用于排查卡顿',
+      parameters: {
+        type: 'object',
+        properties: { top: { type: 'number', description: '显示前几个，默认 10' } },
+        required: []
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'kill_process',
+      description: '结束一个卡死或无响应的进程（按进程名或 PID）',
+      parameters: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: '进程名，如 notepad、chrome（不含 .exe）' },
+          pid: { type: 'number', description: '或按进程 ID 结束' }
+        },
+        required: []
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'start_process',
+      description: '启动一个已安装的程序（按可执行文件名或完整路径）',
+      parameters: {
+        type: 'object',
+        properties: { name: { type: 'string', description: '程序名，如 notepad、calc、mspaint，或完整路径' } },
+        required: ['name']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'calculate',
+      description: '计算一个数学表达式（支持加减乘除、括号、百分比、幂）',
+      parameters: {
+        type: 'object',
+        properties: { expr: { type: 'string', description: '数学表达式，如 (100+200)*0.8 或 500*12%' } },
+        required: ['expr']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_weather',
+      description: '查询某个城市的天气（打开浏览器查看，返回简要信息）',
+      parameters: {
+        type: 'object',
+        properties: { city: { type: 'string', description: '城市名，如 北京' } },
+        required: ['city']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'translate',
+      description: '翻译一段文字（调用免费翻译服务）',
+      parameters: {
+        type: 'object',
+        properties: {
+          text: { type: 'string', description: '要翻译的文字' },
+          target: { type: 'string', description: '目标语言，如 en=英语、zh=中文、ja=日语、ko=韩语' }
+        },
+        required: ['text', 'target']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'countdown',
+      description: '设置一个倒计时（秒），到时间后弹通知提醒',
+      parameters: {
+        type: 'object',
+        properties: {
+          seconds: { type: 'number', description: '倒计时秒数' },
+          text: { type: 'string', description: '到点提醒内容' }
+        },
+        required: ['seconds']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'shutdown_timer',
+      description: '设置定时关机、重启或取消（Windows）',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['shutdown', 'restart', 'cancel'], description: 'shutdown=关机, restart=重启, cancel=取消' },
+          minutes: { type: 'number', description: '多少分钟后执行（cancel 时不需要）' }
+        },
+        required: ['action']
+      }
+    }
   }
 ];
 
@@ -397,10 +554,13 @@ function createAssistant(ctx) {
 你还能操作这台电脑，遇到这些需求要主动调用对应工具：
 - 调音量：set_volume（静音/加减/设百分比）
 - 锁屏：lock_screen；打开网址：open_url；打开文件夹：open_folder
-- 定时提醒：set_reminder（如"5分钟后提醒我开会"）
+- 定时提醒：set_reminder（如"5分钟后提醒我开会"）；倒计时：countdown
 - 读写剪贴板：read_clipboard / write_clipboard
-- 查磁盘空间：get_disk_space；查IP网络：get_network_info
-- 记待办：add_todo；搜网页：search_web
+- 查磁盘空间：get_disk_space；查IP网络：get_network_info；查硬件信息：get_system_info；查电量：get_battery
+- 记待办：add_todo；搜网页：search_web；查天气：get_weather；翻译：translate
+- 列文件：list_files；清空回收站：empty_trash（先提醒）；截图：take_screenshot
+- 排查卡顿：list_processes（看谁占内存）；结束卡死进程：kill_process；启动程序：start_process
+- 算数学：calculate；定时关机/重启：shutdown_timer
 【重要】用户要求打开 GeekHub 的任何功能（包括待办事项、助手系统里的小页面、右键菜单里的功能、设置页等），都要调用 open_tool 尝试，不要回答"我打不开""我没有这个工具""你得手动点"——你确实有 open_tool 能打开这些！即使不确定名字，也要试着调用一次。${memText}
 ${cfg.systemPrompt || ''}`;
   }
@@ -432,6 +592,20 @@ ${cfg.systemPrompt || ''}`;
         case 'get_network_info': result = ctx.execTool('network'); break;
         case 'add_todo': result = ctx.execTool('todo', args.text); break;
         case 'search_web': result = ctx.execTool('search', args.query); break;
+        // 扩展桌面能力（第二批）
+        case 'get_system_info': result = ctx.execTool('sysinfo'); break;
+        case 'get_battery': result = ctx.execTool('battery'); break;
+        case 'list_files': result = ctx.execTool('listfiles', args.path); break;
+        case 'empty_trash': result = ctx.execTool('emptytrash'); break;
+        case 'take_screenshot': result = ctx.execTool('screenshot', args.save_path); break;
+        case 'list_processes': result = ctx.execTool('pslist', args.top); break;
+        case 'kill_process': result = ctx.execTool('kill', args.name, args.pid); break;
+        case 'start_process': result = ctx.execTool('startproc', args.name); break;
+        case 'calculate': result = ctx.execTool('calc', args.expr); break;
+        case 'get_weather': result = ctx.execTool('weather', args.city); break;
+        case 'translate': result = ctx.execTool('translate', args.text, args.target); break;
+        case 'countdown': result = ctx.execTool('countdown', args.seconds, args.text); break;
+        case 'shutdown_timer': result = ctx.execTool('shutdown', args.action, args.minutes); break;
         default: result = { ok: false, msg: '未知工具：' + name };
       }
       if (ctx.onAction) ctx.onAction(name, args, result);

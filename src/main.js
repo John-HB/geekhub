@@ -3696,6 +3696,162 @@ function aiSearchWeb(query) {
   catch (e) { return { ok: false, error: e.message }; }
 }
 
+// ===== 扩展桌面能力（第二批） =====
+function aiGetSystemInfo() {
+  try {
+    const totalMem = Math.round(os.totalmem() / 1073741824);
+    const freeMem = Math.round(os.freemem() / 1073741824);
+    let cpuName = '';
+    try { cpuName = os.cpus()[0] ? os.cpus()[0].model.trim() : ''; } catch (e) {}
+    let gpuName = '';
+    try {
+      const g = runPs("(Get-CimInstance Win32_VideoController | Select-Object -First 1).Name");
+      gpuName = g.trim();
+    } catch (e) {}
+    return {
+      ok: true,
+      msg: [
+        '主机名：' + os.hostname(),
+        '系统：' + os.type() + ' ' + os.release(),
+        'CPU：' + (cpuName || '未知') + '（' + os.cpus().length + ' 核）',
+        '内存：' + freeMem + 'GB 可用 / ' + totalMem + 'GB 总',
+        '显卡：' + (gpuName || '未知'),
+        '已运行：' + Math.round(os.uptime() / 3600) + ' 小时'
+      ].join('\n')
+    };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiGetBattery() {
+  try {
+    const s = runPs("(Get-CimInstance Win32_Battery | Select-Object -First 1).EstimatedChargeRemaining");
+    const pct = parseInt(s, 10);
+    if (isNaN(pct)) return { ok: false, msg: '未检测到电池（可能是台式机）' };
+    const charging = runPs("(Get-CimInstance Win32_Battery | Select-Object -First 1).BatteryStatus");
+    const chg = charging.trim() === '2';
+    return { ok: true, msg: '电量 ' + pct + '%，' + (chg ? '正在充电' : '使用电池中') };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiListFiles(p) {
+  try {
+    const dir = p ? String(p) : os.homedir();
+    const entries = fs.readdirSync(dir, { withFileTypes: true }).slice(0, 50);
+    const items = entries.map(e => (e.isDirectory() ? '📁 ' : '📄 ') + e.name);
+    const more = entries.length >= 50 ? '\n…（仅显示前 50 项）' : '';
+    return { ok: true, msg: '「' + dir + '」下的内容：\n' + items.join('\n') + more };
+  } catch (e) { return { ok: false, error: '无法读取该文件夹：' + e.message }; }
+}
+function aiEmptyTrash() {
+  try {
+    runPs("Clear-RecycleBin -Force -ErrorAction SilentlyContinue");
+    return { ok: true, msg: '回收站已清空' };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiTakeScreenshot(savePath) {
+  try {
+    const desktop = app.getPath('desktop');
+    const out = savePath ? String(savePath) : path.join(desktop, '截图.png');
+    // 通过 PowerShell 用 .NET 抓屏
+    const ps = `Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height
+$g=[System.Drawing.Graphics]::FromImage($bmp)
+$g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
+$bmp.Save('${out.replace(/\\/g, '\\\\')}'.Replace('\\\\','\\'))
+$g.Dispose();$bmp.Dispose()`;
+    runPs(ps, 20000);
+    return { ok: true, msg: '截图已保存到 ' + out };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiListProcesses(top) {
+  try {
+    const n = Math.max(1, Math.min(50, Number(top) || 10));
+    const ps = `Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First ${n} | ForEach-Object { $_.ProcessName + '|' + [math]::Round($_.WorkingSet64/1MB) + 'MB' }`;
+    const lines = runPs(ps, 15000).split('\n').filter(Boolean);
+    if (!lines.length) return { ok: false, msg: '未获取到进程信息' };
+    return { ok: true, msg: '内存占用前 ' + n + ' 的进程：\n' + lines.map(l => l.replace('|', '  ')).join('\n') };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiKillProcess(name, pid) {
+  try {
+    if (pid) {
+      runPs(`Stop-Process -Id ${Number(pid)} -Force -ErrorAction SilentlyContinue`);
+      return { ok: true, msg: '已结束进程 PID ' + pid };
+    }
+    const nm = String(name || '').trim().replace(/\.exe$/i, '');
+    if (!nm) return { ok: false, msg: '请提供进程名或 PID' };
+    runPs(`Stop-Process -Name "${nm}" -Force -ErrorAction SilentlyContinue`);
+    return { ok: true, msg: '已尝试结束进程 ' + nm };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiStartProcess(name) {
+  try {
+    const nm = String(name || '').trim();
+    if (!nm) return { ok: false, msg: '请提供程序名' };
+    // 若含路径分隔符或 .exe 视为完整路径，否则按系统命令启动
+    const target = /[\\/]|\.exe$/i.test(nm) ? nm : nm + '.exe';
+    const { spawn } = require('child_process');
+    spawn(target, [], { detached: true, stdio: 'ignore' }).unref();
+    return { ok: true, msg: '已启动 ' + nm };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiCalculate(expr) {
+  try {
+    const s = String(expr || '').replace(/[×xX]/g, '*').replace(/÷/g, '/').replace(/%/g, '/100').replace(/[^0-9+\-*/().^ ]/g, '');
+    if (!s.trim()) return { ok: false, msg: '表达式为空' };
+    // 安全求值：用 Function 计算，先做白名单校验（已在上方剔除非法字符）
+    const val = Function('"use strict";return (' + s + ')')();
+    if (typeof val !== 'number' || !isFinite(val)) return { ok: false, msg: '无法计算该表达式' };
+    const r = Math.round(val * 1e10) / 1e10;
+    return { ok: true, msg: s + ' = ' + r };
+  } catch (e) { return { ok: false, error: '计算失败：' + e.message }; }
+}
+function aiGetWeather(city) {
+  try {
+    const c = encodeURIComponent(String(city || '').trim());
+    if (!c) return { ok: false, msg: '请提供城市名' };
+    shell.openExternal('https://www.baidu.com/s?wd=' + c + '+天气');
+    return { ok: true, msg: '已为你打开「' + city + '」的天气查询' };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiTranslate(text, target) {
+  try {
+    const t = encodeURIComponent(String(text || ''));
+    if (!t) return { ok: false, msg: '请提供要翻译的文字' };
+    const langMap = { en: 'en', zh: 'zh-CN', ja: 'ja', ko: 'ko', fr: 'fr', de: 'de', es: 'es', ru: 'ru', auto: 'auto' };
+    const to = langMap[target] || target || 'zh-CN';
+    shell.openExternal('https://translate.google.com/?sl=auto&tl=' + to + '&text=' + t);
+    return { ok: true, msg: '已打开翻译（目标语言：' + to + '）' };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiCountdown(seconds, text) {
+  try {
+    const s = Math.max(1, Math.round(Number(seconds) || 60));
+    const t = String(text || '倒计时结束');
+    const id = 'c' + Date.now();
+    const timer = setTimeout(() => {
+      aiReminders.delete(id);
+      new (require('electron').Notification)({ title: '⏱️ 倒计时结束', body: t }).show();
+      if (mainWindow) mainWindow.webContents.send('ai-reminder-fired', t);
+    }, s * 1000);
+    aiReminders.set(id, timer);
+    return { ok: true, msg: '倒计时已开始：' + s + ' 秒后提醒你「' + t + '」' };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiShutdownTimer(action, minutes) {
+  try {
+    if (action === 'cancel') {
+      runPs('shutdown /a');
+      return { ok: true, msg: '已取消定时关机' };
+    }
+    const m = Math.max(1, Math.round(Number(minutes) || 60));
+    const sec = m * 60;
+    const flag = action === 'restart' ? '/r' : '/s';
+    runPs(`shutdown ${flag} /t ${sec}`);
+    const what = action === 'restart' ? '重启' : '关机';
+    return { ok: true, msg: '已设定 ' + m + ' 分钟后' + what + '（可随时说"取消关机"）' };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+
 // AI 工具执行分发
 function aiExecTool(action, arg) {
   try {
@@ -3750,6 +3906,20 @@ function aiExecTool(action, arg) {
     if (action === 'network') return aiGetNetworkInfo();
     if (action === 'todo') return aiAddTodo(arg);
     if (action === 'search') return aiSearchWeb(arg);
+    // ===== 扩展桌面能力（第二批） =====
+    if (action === 'sysinfo') return aiGetSystemInfo();
+    if (action === 'battery') return aiGetBattery();
+    if (action === 'listfiles') return aiListFiles(arg);
+    if (action === 'emptytrash') return aiEmptyTrash();
+    if (action === 'screenshot') return aiTakeScreenshot(arg);
+    if (action === 'pslist') return aiListProcesses(arg);
+    if (action === 'kill') return aiKillProcess(arg, arguments[2]);
+    if (action === 'startproc') return aiStartProcess(arg);
+    if (action === 'calc') return aiCalculate(arg);
+    if (action === 'weather') return aiGetWeather(arg);
+    if (action === 'translate') return aiTranslate(arg, arguments[2]);
+    if (action === 'countdown') return aiCountdown(arg, arguments[2]);
+    if (action === 'shutdown') return aiShutdownTimer(arg, arguments[2]);
     return { ok: false, msg: '未知操作' };
   } catch (e) { return { ok: false, error: e.message }; }
 }
