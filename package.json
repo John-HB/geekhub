@@ -19,6 +19,10 @@
     },
     "files": [
       "src/**/*",
+      "!src/renderer/assets/live2d/azur_*",
+      "!src/renderer/assets/live2d/shizuku/**",
+      "!src/renderer/assets/live2d/niziiro_mao/**",
+      "!src/renderer/assets/live2d/Mark/**",
       "package.json",
       "version.json",
       "filelist.json",
