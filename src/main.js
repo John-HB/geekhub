@@ -2233,14 +2233,23 @@ function setUiTheme(name) {
 }
 
 // ---------------- 托盘 ----------------
+// 托盘右键：只保留高频操作；眼动/跟随速度/切换模式/互动养成等低频项已移到
+// 「设置 → 助手外观与行为」与「桌面助手」页，避免菜单臃肿（原 40+ 项含 200 角色子菜单）
 function buildTrayMenu() {
   return Menu.buildFromTemplate([
-    { label: '显示主窗口', click: showMainWindow },
-    ...(_hasUpdate ? [{ label: '🆕 有新版本可用 · 点击更新', click: () => {
-      showMainWindow();
-      try { if (mainWindow) mainWindow.webContents.send('goto-update'); } catch (e) {}
-    } }, { type: 'separator' }] : []),
-    { label: '屏幕标注（教鞭）Alt+Z', click: () => { try { toggleAnnotate(); } catch (e) {} } },
+    { label: '打开 GeekHub', click: showMainWindow },
+    ...(_hasUpdate ? [
+      { label: '🆕 有新版本可用 · 点击更新', click: () => {
+        showMainWindow();
+        try { if (mainWindow) mainWindow.webContents.send('goto-update'); } catch (e) {}
+      } },
+      { type: 'separator' }
+    ] : []),
+    { label: '🤖 跟助手说句话…', click: () => openAiWindow() },
+    { label: '📋 待办事项', click: () => openTodoWindow() },
+    { type: 'separator' },
+    { label: '🗂 显示/隐藏桌面抽屉', click: () => showDrawer() },
+    { label: '✏️ 屏幕标注（Alt+Z）', click: () => { try { toggleAnnotate(); } catch (e) {} } },
     { label: '隐藏到悬浮球', click: () => { if (mainWindow) mainWindow.hide(); showBall(); } },
     {
       label: '跟随鼠标', type: 'checkbox', checked: phys.follow,
@@ -2253,109 +2262,25 @@ function buildTrayMenu() {
         }
       }
     },
-    {
-      label: '眼动速度',
-      submenu: [
-        { label: '慢（温柔凝视）' + (eyeSpeed === 'slow' ? '  ✓' : ''), click: () => { eyeSpeed = 'slow'; saveSettings(); if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('eye-speed-changed', 'slow'); } },
-        { label: '中' + (eyeSpeed === 'normal' ? '  ✓' : ''), click: () => { eyeSpeed = 'normal'; saveSettings(); if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('eye-speed-changed', 'normal'); } },
-        { label: '快（瞬间看过去）' + (eyeSpeed === 'fast' ? '  ✓' : ''), click: () => { eyeSpeed = 'fast'; saveSettings(); if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('eye-speed-changed', 'fast'); } }
-      ]
-    },
-    ...(phys.follow ? [{
-      label: '跟随速度',
-      submenu: [
-        { label: '慢（慵懒地飘）' + (followSpeed === 'slow' ? '  ✓' : ''), click: () => { followSpeed = 'slow'; saveSettings(); } },
-        { label: '中' + (followSpeed === 'normal' ? '  ✓' : ''), click: () => { followSpeed = 'normal'; saveSettings(); } },
-        { label: '快（紧贴鼠标）' + (followSpeed === 'fast' ? '  ✓' : ''), click: () => { followSpeed = 'fast'; saveSettings(); } }
-      ]
-    }] : []),
     { type: 'separator' },
+    { label: '🎭 选择助手…', click: openPicker },
     {
-      label: '助手模式',
-      submenu: [
-        { label: '固定模式' + (petRunMode === 'fixed' ? '  ✓' : ''), click: () => { petRunMode = 'fixed'; saveSettings(); restartSwitchTimer(); refreshTray(); } },
-        { label: '定时切换' + (petRunMode === 'timer' ? '  ✓' : ''), click: () => { petRunMode = 'timer'; saveSettings(); restartSwitchTimer(); refreshTray(); } },
-        { type: 'separator' },
-        { label: '切换来源：' + (switchGroup ? switchGroup : '♥ 喜欢的'), click: () => openGroupManager() },
-        { label: '管理切换分组…', click: () => openGroupManager() },
-        { type: 'separator' },
-        { label: 'Live2D 少女' + (petMode === 'live2d' ? '  ✓' : ''), click: () => setPetMode('live2d') },
-        { label: '简笔画少女' + (petMode === 'girl' ? '  ✓' : ''), click: () => setPetMode('girl') },
-        { label: '头像图片' + (petMode === 'image' ? '  ✓' : ''), click: () => setPetMode('image') },
-        { label: 'AI 助手（敬请期待）', enabled: false }
-      ]
-    },
-    ...(petMode === 'image' ? [{
-      label: '切换助手',
-      submenu: petThemes().map(t => ({
-        label: t + (t === petTheme ? '  ✓' : ''),
-        click: () => setPetTheme(t)
-      }))
-    }] : []),
-    ...(petMode === 'live2d' ? [{
-      label: '互动',
-      submenu: [
-        { label: '🪙 金币：' + coins + '　（打工/商店见主界面）', enabled: false },
-        { label: '💼 去打工', submenu: JOBS.map(j => ({
-            label: j.icon + ' ' + j.name + '（' + j.desc + '）',
-            click: () => { const r = startWork(j.key); }
-          })) },
-        { type: 'separator' },
-        { label: '摸摸头', click: () => petInteract('pet') },
-        { label: '聊聊天', click: () => petInteract('talk') },
-        { type: 'separator' },
-        { label: '🍬 喂食', submenu: FOODS.map(f => ({
-            label: f.icon + ' ' + f.name + '（好感 +' + f.affection + '）',
-            click: () => petInteract('feed', f.key)
-          })) },
-        { type: 'separator' },
-        { label: '换装扮', submenu: OUTFITS.map(o => ({
-            label: o.icon + ' ' + o.name + (petState().outfit === o.key ? '  ✓' : ''),
-            click: () => petInteract('outfit', o.key)
-          })) },
-        { label: '👗 换衣服（角色外观）', submenu: availableOutfits(live2dModel).map(o => ({
-            label: o.display + (o.current ? '  ✓' : ''),
-            click: () => switchOutfit(o.name)
-          })) }
-      ]
-    }, {
-      label: '运行模式',
-      submenu: [
-        { label: '固定模式' + (petRunMode === 'fixed' ? '  ✓' : ''), click: () => { petRunMode = 'fixed'; saveSettings(); restartSwitchTimer(); refreshTray(); } },
-        { label: '定时切换' + (petRunMode === 'timer' ? '  ✓' : ''), click: () => { petRunMode = 'timer'; saveSettings(); restartSwitchTimer(); refreshTray(); } },
-        { type: 'separator' },
-        ...[15, 30, 60, 120, 300].map(sec => ({
-          label: `每 ${sec < 60 ? sec + ' 秒' : sec / 60 + ' 分钟'}` + (switchInterval === sec ? '  ✓' : ''),
-          click: () => { switchInterval = sec; saveSettings(); restartSwitchTimer(); refreshTray(); }
-        })),
-        { type: 'separator' },
-        { label: '切换来源：' + (switchGroup ? switchGroup : '♥ 喜欢的'), click: () => openGroupManager() },
-        { label: '管理切换分组…', click: () => openGroupManager() }
-      ]
-    }, {
-      label: '选择助手…', click: openPicker
-    }, {
-      label: 'Live2D 角色',
-      submenu: live2dModels().map(m => ({
-        label: m + (m === live2dModel ? '  ✓' : ''),
-        click: () => setLive2dModel(m)
-      }))
-    }, {
-      label: '助手大小',
+      label: '📐 助手大小',
       submenu: [
         { label: '小' + (live2dSize === 'small' ? '  ✓' : ''), click: () => setLive2dSize('small') },
         { label: '中' + (live2dSize === 'medium' ? '  ✓' : ''), click: () => setLive2dSize('medium') },
         { label: '大' + (live2dSize === 'large' ? '  ✓' : ''), click: () => setLive2dSize('large') },
         { label: '特大' + (live2dSize === 'xlarge' ? '  ✓' : ''), click: () => setLive2dSize('xlarge') }
       ]
-    }] : []),
+    },
     {
-      label: '界面主题',
+      label: '🎨 界面主题',
       submenu: [
         { label: '深色' + (uiTheme === 'dark' ? '  ✓' : ''), click: () => setUiTheme('dark') },
         { label: '浅色' + (uiTheme === 'light' ? '  ✓' : ''), click: () => setUiTheme('light') }
       ]
     },
+    { label: '⚙️ 助手设置…', click: () => { showMainWindow(); if (mainWindow) mainWindow.webContents.send('goto-page', 'settings'); } },
     { type: 'separator' },
     { label: '退出', click: () => { quitting = true; app.quit(); } }
   ]);
