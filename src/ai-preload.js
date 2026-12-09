@@ -18,5 +18,10 @@ contextBridge.exposeInMainWorld('api', {
   onStreamDelta: (cb) => ipcRenderer.on('ai-stream-delta', (e, d) => cb(d)),
   onStreamDone: (cb) => ipcRenderer.on('ai-stream-done', (e, d) => cb(d)),
   onStreamError: (cb) => ipcRenderer.on('ai-stream-error', (e, d) => cb(d)),
-  onReminder: (cb) => ipcRenderer.on('ai-reminder-fired', (e, d) => cb(d))
+  onReminder: (cb) => ipcRenderer.on('ai-reminder-fired', (e, d) => cb(d)),
+  issueList: () => ipcRenderer.invoke('issue-list'),
+  issueSearch: (q) => ipcRenderer.invoke('issue-search', q),
+  issueAdd: (data) => ipcRenderer.invoke('issue-add', data),
+  issueUpdate: (id, patch) => ipcRenderer.invoke('issue-update', id, patch),
+  issueDelete: (id) => ipcRenderer.invoke('issue-delete', id)
 });
