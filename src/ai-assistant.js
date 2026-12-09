@@ -818,11 +818,19 @@ ${cfg.systemPrompt || ''}`;
   }
   function currentSession() { return activeSessionId; }
   function testConfig() {
-    return apiRequest({ model: ctx.getConfig().model, messages: [{ role: 'user', content: '回复" ok "两个字母即可' }], max_tokens: 10 }, 20000)
+    // 放宽测试：很多新模型（推理模型/deepseek-flash 等）回复在 reasoning_content 里，
+    // 或 max_tokens 太小时 content 为空但 API 本身正常。只要choices有返回就算连接成功。
+    return apiRequest({ model: ctx.getConfig().model, messages: [{ role: 'user', content: '请只回复两个字：收到' }], max_tokens: 64 }, 30000)
       .then(r => {
-        const content = r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content;
-        if (!content) return { ok: false, error: '接口返回为空，请检查模型名是否正确' };
-        return { ok: true, reply: content };
+        const choice = r.choices && r.choices[0];
+        if (!choice) return { ok: false, error: '接口未返回内容，请检查模型名是否正确' };
+        const msg = choice.message || {};
+        let content = msg.content;
+        // 兼容把回复放在 reasoning_content / reasoning 里的模型
+        if (!content && (msg.reasoning_content || msg.reasoning)) content = '（模型返回了推理内容，连接正常）';
+        // content 为 null/空但 API 正常响应且有 finish_reason，也算成功
+        if (!content && (choice.finish_reason || msg.tool_calls)) content = '（接口连通，模型返回为空，可正常使用）';
+        return { ok: true, reply: String(content || '连接正常').slice(0, 80) };
       })
       .catch(e => ({ ok: false, error: e.message }));
   }
