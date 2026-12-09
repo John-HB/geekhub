@@ -262,6 +262,38 @@
     updateStatus();
     addMsg('assistant', '设置已保存，现在可以聊天啦～');
   };
+  // ===== 模型自定义下拉（完整显示，不受输入值过滤）=====
+  let fetchedModels = [];
+  function renderModelMenu() {
+    const menu = $('#modelList');
+    if (!fetchedModels.length) {
+      menu.innerHTML = '<div class="empty">点「获取模型」拉取列表</div>';
+      return;
+    }
+    const cur = $('#cfgModel').value.trim();
+    menu.innerHTML = fetchedModels.map(m => {
+      const safe = String(m).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      return `<div class="mi${m === cur ? ' active' : ''}" data-model="${safe}">${safe}</div>`;
+    }).join('');
+    menu.querySelectorAll('.mi').forEach(el => {
+      el.onclick = () => {
+        $('#cfgModel').value = el.dataset.model;
+        menu.classList.remove('show');
+      };
+    });
+  }
+  renderModelMenu();
+  $('#btnModelDrop').onclick = (e) => {
+    e.stopPropagation();
+    renderModelMenu();
+    $('#modelList').classList.toggle('show');
+  };
+  document.addEventListener('click', (e) => {
+    if (!$('#modelList').contains(e.target) && e.target !== $('#btnModelDrop')) {
+      $('#modelList').classList.remove('show');
+    }
+  });
+
   $('#btnModels').onclick = async () => {
     const cfg = { baseUrl: $('#cfgUrl').value.trim(), apiKey: $('#cfgKey').value.trim() };
     if (!cfg.baseUrl || !cfg.apiKey) { $('#testResult').textContent = '❌ 请先填 API 地址和 Key'; return; }
@@ -270,11 +302,9 @@
     try {
       const r = await window.api.aiModels(cfg);
       if (r.ok && r.models && r.models.length) {
-        $('#modelList').innerHTML = r.models.map(m => {
-          const safe = String(m).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-          return `<option value="${safe}">${safe}</option>`;
-        }).join('');
-        $('#testResult').textContent = `✅ 找到 ${r.models.length} 个模型`;
+        fetchedModels = r.models.slice();
+        renderModelMenu();
+        $('#testResult').textContent = `✅ 找到 ${r.models.length} 个模型，点输入框右侧 ▼ 查看`;
         if (!r.models.includes($('#cfgModel').value.trim())) $('#cfgModel').value = r.models[0];
       } else { $('#testResult').textContent = '❌ ' + (r.error || '没有获取到模型'); }
     } catch (e) { $('#testResult').textContent = '❌ ' + e.message; }
