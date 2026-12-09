@@ -45,10 +45,13 @@
   .typing{color:var(--muted);font-size:12px;font-style:italic}
   .cursor{display:inline-block;width:2px;height:14px;background:var(--accent);margin-left:2px;animation:blink 1s infinite;vertical-align:text-bottom}
   @keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
-  /* 快捷指令栏 */
-  .quickbar{display:flex;gap:6px;padding:6px 12px;overflow-x:auto;flex-shrink:0;border-top:1px solid var(--border)}
+  /* 快捷指令栏：默认只显示常用的几个，末尾箭头展开/收起，无横向滚动条 */
+  .quickbar{display:flex;gap:6px;padding:6px 12px;flex-shrink:0;border-top:1px solid var(--border);flex-wrap:wrap;align-items:center}
   .quickbar button{flex-shrink:0;padding:4px 10px;border:1px solid var(--border);background:var(--bg);color:var(--muted);border-radius:14px;font-size:11px;cursor:pointer;white-space:nowrap}
   .quickbar button:hover{border-color:var(--accent);color:var(--accent)}
+  .quickbar .qb-more{flex-shrink:0;border:1px solid var(--border);background:var(--card);color:var(--accent);border-radius:14px;font-size:11px;cursor:pointer;white-space:nowrap;padding:4px 10px;transition:transform .2s}
+  .quickbar .qb-more:hover{border-color:var(--accent);background:var(--accent-soft)}
+  .quickbar .qb-more.open{transform:rotate(180deg)}
   .inputbar{border-top:1px solid var(--border);background:var(--card);padding:10px 12px;display:flex;gap:8px;align-items:flex-end;flex-shrink:0}
   .inputbar textarea{flex:1;min-height:38px;max-height:120px;resize:none;border:1px solid var(--border);border-radius:8px;padding:9px 11px;font-family:inherit;font-size:13px;line-height:1.5;outline:none;background:var(--bg);color:var(--text)}
   .inputbar textarea:focus{border-color:var(--accent)}
