@@ -58,6 +58,9 @@ let mdWindow = null;                // Markdown 预览窗口
 let aiWindow = null;                // AI 助手聊天窗口
 let aiConfig = { baseUrl: '', apiKey: '', model: '', systemPrompt: '' }; // AI 助手配置（存 settings.json）
 let aiMemory = {};                  // AI 助手长期记忆 { key: value }
+// 故障速查本：现场问题记录（现象/原因/解法/触发词），独立文件存储
+const ISSUES_FILE = path.join(app.getPath('userData'), 'issues.json');
+let issues = [];                    // [{ id, title, symptom, cause, fix, tags:[], hits, createdAt, updatedAt }]
 let todos = [];                     // 助手待办事项 [{id,text,done,priority,createdAt,doneAt}]
 let gameState = defaultGameState(); // 助手小游戏状态（钓鱼/闯关）
 let dailyData = { lastCheckin: '', streak: 0, tasks: {}, taskDate: '' };  // 签到与每日任务
@@ -2336,6 +2339,7 @@ if (!app.requestSingleInstanceLock()) {
     // 右键菜单 / 托盘菜单用 Menu.buildFromTemplate().popup()，不受影响
     Menu.setApplicationMenu(null);
     loadSettings();
+    issuesLoad();            // 加载故障速查本
     cleanupOutfitsLegacy();  // 清理历史遗留：服装家族大小写重复别名 + 乱码自定义名
     startAutoUpdateCheck();  // 定期自动检查更新（可在设置页关闭）
     migrateDrawerStore();    // 旧版桌面 .GeekHub抽屉 迁到新存储目录
@@ -3568,6 +3572,155 @@ $n=0; Get-Process | Where-Object { $_.WorkingSet64 -gt 20MB } | ForEach-Object {
   } catch (e) { return { ok: false, error: e.message }; }
 }
 
+// ===== 故障速查本：本地知识库（现象→原因→解法→触发词）=====
+// 首批预置：今天排查过的典型问题（仅首次无文件时写入，之后完全由用户维护）
+const ISSUES_SEED = [
+  {
+    title: '检查更新一直显示旧版本 1.1.28',
+    symptom: '软件点检查更新，一直提示 v1.1.28，实际 GitHub 已经是 1.1.33/1.1.34',
+    cause: '三层叠加：① 本地分支叫 master，之前 push origin main 静默失败，12 个提交没推上去；② 客户端 HUB_BRANCH 写死读 master 分支，而当时只推了 main；③ raw.githubusercontent.com 有 CDN 缓存，读到的还是旧 version.json',
+    fix: '两个分支都推：git push origin master:master 和 master:main；remoteVersionGet 改为多源并发读取并取最高版本号；更新 HUB_COMMIT 指向新版',
+    tags: ['更新', '版本', '1.1.28', '检测不到新版', 'CDN', '缓存', '推送', '分支', 'master', 'main', 'git', '没生效']
+  },
+  {
+    title: '更新日志停在 v1.1.18/旧版本',
+    symptom: '设置→软件更新里看更新日志，只有很旧的版本记录',
+    cause: '① CHANGELOG.md 本地只写到 v1.1.28，后续版本没补记录；② changelogGet 优先读写死的 HUB_COMMIT（旧 commit）的日志，分支最新日志的兜底永远轮不到',
+    fix: '补全 CHANGELOG.md 到最新版；changelogGet 改为多源并发读取，解析每份日志的 ## vX.Y.Z 取最高版本的那份',
+    tags: ['更新日志', 'CHANGELOG', '日志', '旧版本', 'v1.1.18', 'HUB_COMMIT', '缓存']
+  },
+  {
+    title: '推了代码但用户端改了没生效',
+    symptom: 'GitHub 上代码是最新的，但用户点检查更新后本地还是旧界面/旧行为',
+    cause: '增量更新清单 filelist.json 只有 49 个文件，漏了 ai-chat.html/ai-chat.js/ai-assistant.js 等 11 个核心代码文件。updater-apply 只下载清单里的 src/ 文件，不在清单里的永远不会被更新',
+    fix: '补全 filelist.json 到 60 个文件（原 49 + 11 个核心代码），用 git hash-object 算 blob sha；package.json 的 build.files 加入 filelist.json 和 CHANGELOG.md；以后改 src/ 新文件必须先确认在清单里',
+    tags: ['增量更新', 'filelist', '没生效', '检查更新', '下载', 'AI助手', '文件清单', 'updated-apply']
+  },
+  {
+    title: '模型下拉只显示一个（应有两个）',
+    symptom: '获取模型提示"找到 2 个模型"，但下拉框只显示 deepseek-flash 一个，看不到 deepseek-pro',
+    cause: '用了 HTML 原生 <datalist>，它会根据输入框当前值做前缀过滤——输入框填着 deepseek-flash 时，只显示含这个字符串的选项，其他模型被隐藏',
+    fix: '弃用 datalist，改成自定义下拉：input + 右侧 ▼ 按钮 + .model-menu 列表，fetchedModels 存全部模型，点击展开完整列表不受输入值影响',
+    tags: ['模型', '下拉', 'datalist', 'deepseek', '只显示一个', '获取模型', '过滤']
+  },
+  {
+    title: '测试连接提示"接口返回为空"误报',
+    symptom: 'API 地址、Key、模型名都填对了，点测试连接却报"接口返回为空，请检查模型名是否正确"',
+    cause: 'testConfig 用 max_tokens:10 且要求回复" ok "，推理模型或 deepseek-flash 等内容在 reasoning_content 里，message.content 为空，被误判为失败',
+    fix: '放宽到 max_tokens:64，兼容 reasoning_content/reasoning/finish_reason，只要 API 正常返回 choices 就算连接成功',
+    tags: ['测试连接', '接口返回为空', 'reasoning', 'deepseek-flash', 'API', '误报', 'max_tokens']
+  },
+  {
+    title: '托盘右键菜单太乱（40+ 项嵌套）',
+    symptom: '托盘图标右键菜单几十项、4 层嵌套，Live2D 角色子菜单塞了 200 多个模型，找功能很费劲',
+    cause: 'buildTrayMenu 把所有功能都堆进菜单，包括眼动速度/跟随速度/互动养成等低频项，而这些其实在设置页和助手页都有入口',
+    fix: '精简到 13 项，只留高频；低频项移到设置页；200+ 角色菜单改为"选择助手…"打开选择器窗口',
+    tags: ['右键菜单', '托盘', '菜单乱', '太多', '嵌套', '精简']
+  },
+  {
+    title: '工具市场工具装了但双击没反应 / 界面难看',
+    symptom: '老 exe 是旧皮肤白底 MFC 风；或工具打开报"共 0 条"没数据',
+    cause: '① 本机以为 csc 被禁不能编译，实测 dotnet build（net48）可用；② 72 个工具有 UiSkin.cs 但从未调用；③ ReferenceForm 子类的空 MainForm 缺构造函数；④ ComboBox.DataSource 在 Controls.Add 之前绑定失效导致数据被过滤光',
+    fix: '用 dotnet build + net48 编译全部 403 工具；批量注入 Skin 调用；补 MainForm 构造函数；DataSource 改 Items.AddRange；UiSkin v2 加动态颜色监听和亮度兜底',
+    tags: ['工具市场', 'C#', 'WinForms', '皮肤', '深色', '编译', 'dotnet', 'net48', '数据不显示', 'UiSkin', 'DataSource']
+  }
+];
+function issuesLoad() {
+  try {
+    const d = JSON.parse(fs.readFileSync(ISSUES_FILE, 'utf-8'));
+    issues = Array.isArray(d.issues) ? d.issues : [];
+  } catch (e) {
+    // 首次无文件：写入预置种子
+    issues = ISSUES_SEED.map((s, i) => ({
+      id: 'seed' + i, title: s.title, symptom: s.symptom, cause: s.cause, fix: s.fix,
+      tags: s.tags, hits: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+    }));
+    issuesSave();
+  }
+}
+function issuesSave() {
+  try { fs.writeFileSync(ISSUES_FILE, JSON.stringify({ issues }, null, 2), 'utf-8'); } catch (e) { console.error('[速查本]保存失败', e.message); }
+}
+function issueAdd(data) {
+  issuesLoad();
+  const now = new Date().toISOString();
+  const item = {
+    id: 'i' + Date.now() + Math.floor(Math.random() * 1000),
+    title: String(data.title || '').trim(),
+    symptom: String(data.symptom || '').trim(),
+    cause: String(data.cause || '').trim(),
+    fix: String(data.fix || '').trim(),
+    tags: Array.isArray(data.tags) ? data.tags.map(t => String(t).trim()).filter(Boolean) : String(data.tags || '').split(/[,，、\s]+/).filter(Boolean),
+    hits: 0,
+    createdAt: now,
+    updatedAt: now
+  };
+  if (!item.title) return { ok: false, msg: '标题不能为空' };
+  issues.unshift(item);
+  issuesSave();
+  return { ok: true, msg: '已记入速查本：' + item.title, issue: item };
+}
+function issueUpdate(id, patch) {
+  issuesLoad();
+  const it = issues.find(x => x.id === id);
+  if (!it) return { ok: false, msg: '没找到这条记录' };
+  for (const k of ['title', 'symptom', 'cause', 'fix']) {
+    if (patch[k] != null) it[k] = String(patch[k]).trim();
+  }
+  if (patch.tags != null) it.tags = Array.isArray(patch.tags) ? patch.tags.map(String) : String(patch.tags).split(/[,，、\s]+/).filter(Boolean);
+  it.updatedAt = new Date().toISOString();
+  issuesSave();
+  return { ok: true, msg: '已更新：' + it.title, issue: it };
+}
+function issueDelete(id) {
+  issuesLoad();
+  const n = issues.length;
+  issues = issues.filter(x => x.id !== id);
+  if (issues.length === n) return { ok: false, msg: '没找到这条记录' };
+  issuesSave();
+  return { ok: true, msg: '已删除 1 条记录' };
+}
+function issueList() {
+  issuesLoad();
+  return { ok: true, issues: issues.slice(), total: issues.length };
+}
+// 搜索：对 标题/触发词/现象/原因/解法 做关键词匹配 + 简单相关度打分
+function issueSearch(query) {
+  issuesLoad();
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return { ok: true, issues: issues.slice(0, 20), total: issues.length, msg: '显示最近 20 条' };
+  const terms = q.split(/[\s,，、]+/).filter(Boolean);
+  const scored = issues.map(it => {
+    const hay = {
+      title: it.title.toLowerCase(),
+      tags: it.tags.join(' ').toLowerCase(),
+      symptom: it.symptom.toLowerCase(),
+      cause: it.cause.toLowerCase(),
+      fix: it.fix.toLowerCase()
+    };
+    let score = 0;
+    for (const t of terms) {
+      if (hay.title.includes(t)) score += 5;
+      if (hay.tags.includes(t)) score += 4;
+      if (hay.symptom.includes(t)) score += 3;
+      if (hay.cause.includes(t)) score += 2;
+      if (hay.fix.includes(t)) score += 1;
+    }
+    return { it, score };
+  }).filter(x => x.score > 0).sort((a, b) => b.score - a.score);
+  const hits = scored.map(x => x.it).slice(0, 10);
+  // 命中次数+1（记录被查到多少次，便于知道哪些问题高频）
+  if (hits.length) { hits.forEach(h => { h.hits = (h.hits || 0) + 1; }); issuesSave(); }
+  return { ok: true, issues: hits, total: hits.length, msg: hits.length ? `找到 ${hits.length} 条相关记录` : '没找到相关记录' };
+}
+
+// ===== AI 工具实现：速查本 =====
+function aiRecordIssue(title, symptom, cause, fix, tags) {
+  return issueAdd({ title, symptom, cause, fix, tags });
+}
+function aiSearchIssues(query) { return issueSearch(query); }
+function aiListIssues() { return issueList(); }
+
 // ===== 桌面系统能力实现 =====
 function runPs(ps, timeout = 15000) {
   try { return execFileSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', timeout }).trim(); }
@@ -4055,6 +4208,12 @@ function aiExecTool(action, arg) {
     if (action === 'pickcolor') return aiPickColor();
     if (action === 'pomodoro') return aiPomodoro(arg, arguments[2]);
     if (action === 'currency') return aiConvertCurrency(arg, arguments[2], arguments[3]);
+    if (action === 'issuerecord') return aiRecordIssue(arg, arguments[2], arguments[3], arguments[4], arguments[5]);
+    if (action === 'issuesearch') return aiSearchIssues(arg);
+    if (action === 'issuelist') return aiListIssues();
+    if (action === 'issueadd') return issueAdd(arg);
+    if (action === 'issueupdate') return issueUpdate(arg, arguments[2]);
+    if (action === 'issuedelete') return issueDelete(arg);
     return { ok: false, msg: '未知操作' };
   } catch (e) { return { ok: false, error: e.message }; }
 }
@@ -4070,6 +4229,12 @@ const ai = createAssistant({
   onAction: (name, args, result) => { console.log('[AI工具]', name, JSON.stringify(args), JSON.stringify(result)); }
 });
 ipcMain.handle('ai-chat', (e, text) => ai.chat(text));
+// ===== 故障速查本 IPC（面板用）=====
+ipcMain.handle('issue-list', () => issueList());
+ipcMain.handle('issue-search', (e, q) => issueSearch(q));
+ipcMain.handle('issue-add', (e, data) => issueAdd(data));
+ipcMain.handle('issue-update', (e, id, patch) => issueUpdate(id, patch));
+ipcMain.handle('issue-delete', (e, id) => issueDelete(id));
 // 流式聊天：通过事件推送增量内容到渲染层
 ipcMain.handle('ai-chat-stream', (e, text) => {
   return new Promise((resolve) => {
