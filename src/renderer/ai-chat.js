@@ -133,16 +133,28 @@
     { label: '🔒 锁屏', text: '锁定屏幕' },
     { label: '🎮 打开工具', text: '打开工具商店' }
   ];
+  // 默认只显示前 6 个高频指令，其余收起；末尾箭头展开/收起，避免横向滚动条
+  const QUICK_SHOW = 6;
+  let quickExpanded = false;
   function renderQuick() {
     const qb = $('#quickbar');
     qb.innerHTML = '';
-    QUICK.forEach(q => {
+    const visible = quickExpanded ? QUICK : QUICK.slice(0, QUICK_SHOW);
+    visible.forEach(q => {
       const b = document.createElement('button');
       b.textContent = q.label;
       b.title = q.text;
       b.onclick = () => { input.value = q.text; input.focus(); };
       qb.appendChild(b);
     });
+    if (QUICK.length > QUICK_SHOW) {
+      const more = document.createElement('button');
+      more.className = 'qb-more' + (quickExpanded ? ' open' : '');
+      more.textContent = quickExpanded ? '收起 ▲' : `更多 ${QUICK.length - QUICK_SHOW} ▼`;
+      more.title = quickExpanded ? '收起其余快捷指令' : '展开全部快捷指令';
+      more.onclick = () => { quickExpanded = !quickExpanded; renderQuick(); };
+      qb.appendChild(more);
+    }
   }
 
   // ===== 会话管理 =====
@@ -258,7 +270,10 @@
     try {
       const r = await window.api.aiModels(cfg);
       if (r.ok && r.models && r.models.length) {
-        $('#modelList').innerHTML = r.models.map(m => `<option value="${m.replace(/"/g, '&quot;')}">`).join('');
+        $('#modelList').innerHTML = r.models.map(m => {
+          const safe = String(m).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          return `<option value="${safe}">${safe}</option>`;
+        }).join('');
         $('#testResult').textContent = `✅ 找到 ${r.models.length} 个模型`;
         if (!r.models.includes($('#cfgModel').value.trim())) $('#cfgModel').value = r.models[0];
       } else { $('#testResult').textContent = '❌ ' + (r.error || '没有获取到模型'); }
