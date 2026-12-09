@@ -484,6 +484,45 @@ const TOOLS = [
         required: ['amount', 'from', 'to']
       }
     }
+  },
+  // ============ 故障速查本 ============
+  {
+    type: 'function',
+    function: {
+      name: 'record_issue',
+      description: '把一个问题记录到故障速查本。用户说"记一个问题/记录一下这个坑"或描述了一个问题的现象、原因、解法时调用。',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: '一句话标题，如"检查更新一直显示旧版本"' },
+          symptom: { type: 'string', description: '现象：看到什么、报什么错' },
+          cause: { type: 'string', description: '原因：为什么会这样' },
+          fix: { type: 'string', description: '解法：怎么修的、步骤是什么' },
+          tags: { type: 'string', description: '触发词/关键词，逗号分隔，用于下次搜索命中。如"更新,版本,CDN,缓存"' }
+        },
+        required: ['title', 'symptom', 'cause', 'fix']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'search_issues',
+      description: '在故障速查本里搜索问题。用户问"之前那个XX问题""这个错误见过吗""为什么更新没生效"等，先调用此工具查历史记录。支持现象描述和关键词。',
+      parameters: {
+        type: 'object',
+        properties: { query: { type: 'string', description: '搜索词，如"更新显示旧版本"或"filelist 没生效"' } },
+        required: ['query']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_issues',
+      description: '列出故障速查本里所有问题（标题+命中次数），用于浏览或用户问"有哪些记录"',
+      parameters: { type: 'object', properties: {}, required: [] }
+    }
   }
 ];
 
@@ -682,6 +721,7 @@ function createAssistant(ctx) {
 - 生成密码：generate_password；单位换算：convert_unit；随机决策：random_pick（掷骰子/抛硬币/抽签）
 - 生成二维码：make_qrcode；文本处理：text_tools（字数/大小写/去重）；屏幕取色：pick_color
 - 番茄钟：pomodoro；汇率换算：convert_currency
+- 【故障速查本】用户说"记一个问题/记录这个坑"时用 record_issue 存（现象/原因/解法/触发词）；用户问"之前那个XX问题""这个报错见过吗""为什么更新没生效"等，先用 search_issues 查历史记录，命中就把原因和解法告诉用户；用户问"有哪些记录"用 list_issues
 【重要】用户要求打开 GeekHub 的任何功能（包括待办事项、助手系统里的小页面、右键菜单里的功能、设置页等），都要调用 open_tool 尝试，不要回答"我打不开""我没有这个工具""你得手动点"——你确实有 open_tool 能打开这些！即使不确定名字，也要试着调用一次。${memText}
 ${cfg.systemPrompt || ''}`;
   }
@@ -736,6 +776,10 @@ ${cfg.systemPrompt || ''}`;
         case 'pick_color': result = ctx.execTool('pickcolor'); break;
         case 'pomodoro': result = ctx.execTool('pomodoro', args.minutes, args.text); break;
         case 'convert_currency': result = await ctx.execTool('currency', args.amount, args.from, args.to); break;
+        // 故障速查本
+        case 'record_issue': result = ctx.execTool('issuerecord', args.title, args.symptom, args.cause, args.fix, args.tags); break;
+        case 'search_issues': result = ctx.execTool('issuesearch', args.query); break;
+        case 'list_issues': result = ctx.execTool('issuelist'); break;
         default: result = { ok: false, msg: '未知工具：' + name };
       }
       if (ctx.onAction) ctx.onAction(name, args, result);
