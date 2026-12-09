@@ -322,9 +322,91 @@
     updateStatus();
   };
 
+  // ===== 故障速查本面板 =====
+  let editingIssueId = null;
+  function escHtml(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function renderIssueCards(list) {
+    const box = $('#issueList');
+    if (!list || !list.length) { box.innerHTML = '<div class="issue-empty">没有记录。点「＋ 新增」或跟助手说「记一个问题」。</div>'; return; }
+    box.innerHTML = list.map(it => `
+      <div class="issue-card" data-id="${escHtml(it.id)}">
+        <div class="ic-top">
+          <span class="ic-title">${escHtml(it.title)}</span>
+          <span class="ic-hits">查到 ${it.hits || 0} 次</span>
+        </div>
+        <div class="ic-body">
+          ${it.symptom ? `<div><b>现象：</b>${escHtml(it.symptom)}</div>` : ''}
+          ${it.cause ? `<div><b>原因：</b>${escHtml(it.cause)}</div>` : ''}
+          ${it.fix ? `<div><b>解法：</b>${escHtml(it.fix)}</div>` : ''}
+        </div>
+        ${it.tags && it.tags.length ? `<div class="ic-tags">触发词：${it.tags.map(escHtml).join(' · ')}</div>` : ''}
+      </div>`).join('');
+    box.querySelectorAll('.issue-card').forEach(card => {
+      card.onclick = () => openIssueForm(card.dataset.id);
+    });
+  }
+  async function refreshIssues(q) {
+    try {
+      const r = q ? await window.api.issueSearch(q) : await window.api.issueList();
+      renderIssueCards(r.issues || []);
+    } catch (e) { $('#issueList').innerHTML = '<div class="issue-empty">读取失败：' + escHtml(e.message) + '</div>'; }
+  }
+  function openIssueForm(id) {
+    editingIssueId = id || null;
+    const form = $('#issueForm');
+    form.classList.add('show');
+    if (id) {
+      // 从当前列表找数据填入
+      const r = $('#issueList').querySelector(`[data-id="${id}"]`);
+      // 重新取完整数据（卡片里字段全，直接用 DOM 文本不可靠，走 API）
+      window.api.issueList().then(res => {
+        const it = (res.issues || []).find(x => x.id === id);
+        if (!it) return;
+        $('#ifTitle').value = it.title || '';
+        $('#ifSymptom').value = it.symptom || '';
+        $('#ifCause').value = it.cause || '';
+        $('#ifFix').value = it.fix || '';
+        $('#ifTags').value = (it.tags || []).join(', ');
+      });
+    } else {
+      $('#ifTitle').value = ''; $('#ifSymptom').value = ''; $('#ifCause').value = ''; $('#ifFix').value = ''; $('#ifTags').value = '';
+    }
+    $('#ifTitle').focus();
+  }
+  function closeIssueForm() { editingIssueId = null; $('#issueForm').classList.remove('show'); }
+  $('#btnIssues').onclick = () => {
+    $('#issuesPanel').classList.add('show');
+    $('#issueQuery').value = '';
+    closeIssueForm();
+    refreshIssues();
+  };
+  $('#btnIssueClose').onclick = () => $('#issuesPanel').classList.remove('show');
+  $('#btnIssueSearch').onclick = () => refreshIssues($('#issueQuery').value.trim());
+  $('#issueQuery').onkeydown = (e) => { if (e.key === 'Enter') refreshIssues($('#issueQuery').value.trim()); };
+  $('#btnIssueNew').onclick = () => openIssueForm(null);
+  $('#btnIssueCancel').onclick = closeIssueForm;
+  $('#btnIssueSave').onclick = async () => {
+    const data = {
+      title: $('#ifTitle').value.trim(),
+      symptom: $('#ifSymptom').value.trim(),
+      cause: $('#ifCause').value.trim(),
+      fix: $('#ifFix').value.trim(),
+      tags: $('#ifTags').value.trim()
+    };
+    if (!data.title) { alert('请填标题'); return; }
+    try {
+      const r = editingIssueId
+        ? await window.api.issueUpdate(editingIssueId, data)
+        : await window.api.issueAdd(data);
+      if (!r.ok) { alert(r.msg || '保存失败'); return; }
+      closeIssueForm();
+      refreshIssues();
+    } catch (e) { alert('保存失败：' + e.message); }
+  };
+
   // ===== 初始化 =====
   updateStatus();
   renderQuick();
   renderSessions();
-  addMsg('assistant', '嗨！我是你的桌面助手 🤖\n我能陪你聊天、查电脑状态、打开工具、记住你说的话。\n\n现在我还能：调音量、锁屏、设提醒、记待办、读写剪贴板、查磁盘/网络、打开网址/文件夹、搜索网页、生成密码、单位换算、随机决策、生成二维码、文本处理、屏幕取色、番茄钟、汇率换算…… 点下方快捷指令试试～\n\n第一次使用点右上角「设置」填一下 AI 接口。');
+  addMsg('assistant', '嗨！我是你的桌面助手 🤖\n我能陪你聊天、查电脑状态、打开工具、记住你说的话。\n\n现在我还能：调音量、锁屏、设提醒、记待办、读写剪贴板、查磁盘/网络、打开网址/文件夹、搜索网页、生成密码、单位换算、随机决策、生成二维码、文本处理、屏幕取色、番茄钟、汇率换算…… 点下方快捷指令试试～\n\n遇到问题可以「记一个问题」存进📖速查本，下次问「之前那个XX问题」我直接帮你查出来。\n\n第一次使用点右上角「设置」填一下 AI 接口。');
 })();
