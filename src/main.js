@@ -3852,6 +3852,181 @@ function aiShutdownTimer(action, minutes) {
   } catch (e) { return { ok: false, error: e.message }; }
 }
 
+// ===== 高频常用功能（第三批） =====
+function aiGeneratePassword(length, symbols) {
+  try {
+    const len = Math.max(8, Math.min(64, Number(length) || 16));
+    const lower = 'abcdefghijkmnpqrstuvwxyz'; // 去掉易混淆 l o
+    const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // 去掉 I O
+    const digits = '23456789';                 // 去掉 0 1
+    const syms = '!@#$%^&*()-_=+[]{}';
+    let pool = lower + upper + digits;
+    if (symbols !== false) pool += syms;
+    let pwd = '';
+    const bytes = crypto.randomBytes(len * 2);
+    for (let i = 0; i < len; i++) pwd += pool[bytes[i] % pool.length];
+    // 保证至少包含大小写和数字各一个
+    pwd = pwd[0].toUpperCase() + pwd.slice(1);
+    if (!/[a-z]/.test(pwd)) pwd = pwd.slice(0, len - 1) + 'a';
+    if (!/[0-9]/.test(pwd)) pwd = pwd.slice(0, len - 2) + '3' + pwd[len - 1];
+    try { clipboard.writeText(pwd); } catch (e) {}
+    return { ok: true, msg: '生成密码（' + len + ' 位）：\n' + pwd + '\n已复制到剪贴板', content: pwd };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiConvertUnit(value, from, to) {
+  try {
+    const v = Number(value);
+    if (isNaN(v)) return { ok: false, msg: '数值无效' };
+    const f = String(from || '').trim().toLowerCase();
+    const t = String(to || '').trim().toLowerCase();
+    // 长度（基准：米）
+    const len = { m: 1, km: 1000, cm: 0.01, mm: 0.001, 里: 500, 米: 1, 公里: 1000, 千米: 1000, 厘米: 0.01, 毫米: 0.001, 英尺: 0.3048, 英寸: 0.0254, 英里: 1609.34, 码: 0.9144 };
+    // 重量（基准：千克）
+    const wt = { kg: 1, g: 0.001, 公斤: 1, 千克: 1, 克: 0.001, 斤: 0.5, 两: 0.05, 吨: 1000, 磅: 0.4536, 盎司: 0.02835, mg: 0.000001 };
+    // 面积（基准：平方米）
+    const area = { m2: 1, 平方米: 1, 亩: 666.67, 公顷: 10000, 平方千米: 1000000, km2: 1000000, 平方厘米: 0.0001, 平方英尺: 0.0929 };
+    // 体积（基准：升）
+    const vol = { l: 1, 升: 1, ml: 0.001, 毫升: 0.001, 立方米: 1000, m3: 1000, 加仑: 3.785 };
+    // 存储（基准：字节）
+    const store = { b: 1, kb: 1024, mb: 1048576, gb: 1073741824, tb: 1099511627776 };
+    let table = null;
+    if (f in len && t in len) table = len;
+    else if (f in wt && t in wt) table = wt;
+    else if (f in area && t in area) table = area;
+    else if (f in vol && t in vol) table = vol;
+    else if (f in store && t in store) table = store;
+    // 温度单独处理
+    const temp = { c: 'c', 摄氏度: 'c', 摄氏: 'c', f: 'f', 华氏度: 'f', 华氏: 'f', k: 'k', 开尔文: 'k' };
+    if (f in temp && t in temp) {
+      let c;
+      const fc = temp[f], tc = temp[t];
+      if (fc === 'c') c = v;
+      else if (fc === 'f') c = (v - 32) * 5 / 9;
+      else c = v - 273.15;
+      let out;
+      if (tc === 'c') out = c;
+      else if (tc === 'f') out = c * 9 / 5 + 32;
+      else out = c + 273.15;
+      return { ok: true, msg: v + ' ' + from + ' = ' + Math.round(out * 100) / 100 + ' ' + to };
+    }
+    if (!table) return { ok: false, msg: '不支持的单位，支持：长度/重量/温度/面积/体积/存储' };
+    const result = v * table[f] / table[t];
+    return { ok: true, msg: v + ' ' + from + ' = ' + Math.round(result * 10000) / 10000 + ' ' + to };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiRandomPick(kind, min, max, options) {
+  try {
+    const k = String(kind || '');
+    if (k === 'dice') return { ok: true, msg: '🎲 掷出：' + (1 + Math.floor(Math.random() * 6)) };
+    if (k === 'coin') return { ok: true, msg: '🪙 ' + (Math.random() < 0.5 ? '正面' : '反面') };
+    if (k === 'number') {
+      const a = Number(min) || 1, b = Number(max) || 100;
+      const lo = Math.min(a, b), hi = Math.max(a, b);
+      return { ok: true, msg: '随机数：' + Math.floor(Math.random() * (hi - lo + 1) + lo) };
+    }
+    if (k === 'pick') {
+      const opts = String(options || '').split(/[,，、\s]+/).map(s => s.trim()).filter(Boolean);
+      if (!opts.length) return { ok: false, msg: '请提供候选项' };
+      return { ok: true, msg: '我帮你选：' + opts[Math.floor(Math.random() * opts.length)] + ' 🎯' };
+    }
+    return { ok: false, msg: '未知随机类型' };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiMakeQrcode(text, savePath) {
+  try {
+    const data = String(text || '');
+    if (!data) return { ok: false, msg: '二维码内容为空' };
+    const out = savePath ? String(savePath) : path.join(app.getPath('desktop'), '二维码.png');
+    // 用在线 QR 服务生成（无第三方本地依赖）；失败则降级为文本提示
+    const qrUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=' + encodeURIComponent(data);
+    const dst = out.replace(/\\/g, '/');
+    const ps = `[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; (New-Object System.Net.WebClient).DownloadFile('${qrUrl}','${dst}')`;
+    const r = runPs(ps, 20000);
+    if (r === '') return { ok: false, msg: '二维码生成失败，请检查网络' };
+    return { ok: true, msg: '二维码已生成并保存到 ' + out };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiTextTools(action, text) {
+  try {
+    const s = String(text || '');
+    const a = String(action || '');
+    if (a === 'count') {
+      const chars = s.replace(/\s/g, '').length;
+      const lines = s ? s.split('\n').length : 0;
+      return { ok: true, msg: '共 ' + s.length + ' 个字符（不含空白 ' + chars + ' 个），' + lines + ' 行' };
+    }
+    if (a === 'upper') return { ok: true, msg: s.toUpperCase() };
+    if (a === 'lower') return { ok: true, msg: s.toLowerCase() };
+    if (a === 'reverse') return { ok: true, msg: s.split('').reverse().join('') };
+    if (a === 'dedupe') {
+      const seen = new Set(); const kept = [];
+      s.split('\n').forEach(l => { if (!seen.has(l)) { seen.add(l); kept.push(l); } });
+      return { ok: true, msg: '去重后（' + kept.length + ' 行）：\n' + kept.join('\n') };
+    }
+    if (a === 'trim') return { ok: true, msg: s.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim() };
+    return { ok: false, msg: '未知文本操作' };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiPickColor() {
+  try {
+    const ps = `Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+$p=[System.Windows.Forms.Cursor]::Position
+$b=New-Object System.Drawing.Bitmap 1,1
+$g=[System.Drawing.Graphics]::FromImage($b)
+$g.CopyFromScreen($p,[System.Drawing.Point]::Empty,[System.Drawing.Size]::new(1,1))
+$c=$b.GetPixel(0,0)
+$g.Dispose();$b.Dispose()
+Write-Output ('{0},{1},{2}|#{0:X2}{1:X2}{2:X2}' -f $c.R,$c.G,$c.B)`;
+    const r = runPs(ps, 10000);
+    if (!r) return { ok: false, msg: '取色失败' };
+    const parts = r.split('|');
+    const rgb = parts[0], hex = parts[1] || '';
+    // 复制 hex 到剪贴板
+    if (hex) clipboard.writeText(hex);
+    return { ok: true, msg: '取色结果：RGB(' + rgb + ')  ' + hex + '（十六进制已复制到剪贴板）', content: hex };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiPomodoro(minutes, text) {
+  try {
+    const m = Math.max(1, Math.min(180, Number(minutes) || 25));
+    const t = String(text || '专注结束，起来休息一下吧');
+    const id = 'p' + Date.now();
+    const timer = setTimeout(() => {
+      aiReminders.delete(id);
+      new (require('electron').Notification)({ title: '🍅 番茄钟结束', body: t }).show();
+      if (mainWindow) mainWindow.webContents.send('ai-reminder-fired', t);
+    }, m * 60000);
+    aiReminders.set(id, timer);
+    return { ok: true, msg: '🍅 番茄钟开始：专注 ' + m + ' 分钟（' + t + '），到点会提醒你休息' };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+function aiConvertCurrency(amount, from, to) {
+  try {
+    const v = Number(amount);
+    if (isNaN(v)) return { ok: false, msg: '金额无效' };
+    const f = String(from || '').trim().toUpperCase();
+    const t = String(to || '').trim().toUpperCase();
+    if (!f || !t) return { ok: false, msg: '请提供货币代码' };
+    // 用免费汇率接口（无需 key）
+    return new Promise((resolve) => {
+      const url = 'https://open.er-api.com/v6/latest/' + f;
+      https.get(url, (res) => {
+        let body = '';
+        res.on('data', c => body += c);
+        res.on('end', () => {
+          try {
+            const j = JSON.parse(body);
+            const rate = j.rates && j.rates[t];
+            if (!rate) return resolve({ ok: false, msg: '查不到 ' + f + '→' + t + ' 的汇率' });
+            const result = v * rate;
+            resolve({ ok: true, msg: v + ' ' + f + ' ≈ ' + Math.round(result * 100) / 100 + ' ' + t + '（汇率 1 ' + f + ' = ' + rate + ' ' + t + '）' });
+          } catch (e) { resolve({ ok: false, msg: '汇率查询失败' }); }
+        });
+      }).on('error', () => resolve({ ok: false, msg: '汇率查询失败，请检查网络' }));
+    });
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+
 // AI 工具执行分发
 function aiExecTool(action, arg) {
   try {
@@ -3920,6 +4095,15 @@ function aiExecTool(action, arg) {
     if (action === 'translate') return aiTranslate(arg, arguments[2]);
     if (action === 'countdown') return aiCountdown(arg, arguments[2]);
     if (action === 'shutdown') return aiShutdownTimer(arg, arguments[2]);
+    // ===== 高频常用功能（第三批） =====
+    if (action === 'genpwd') return aiGeneratePassword(arg, arguments[2]);
+    if (action === 'convert') return aiConvertUnit(arg, arguments[2], arguments[3]);
+    if (action === 'random') return aiRandomPick(arg, arguments[2], arguments[3], arguments[4]);
+    if (action === 'qrcode') return aiMakeQrcode(arg, arguments[2]);
+    if (action === 'texttool') return aiTextTools(arg, arguments[2]);
+    if (action === 'pickcolor') return aiPickColor();
+    if (action === 'pomodoro') return aiPomodoro(arg, arguments[2]);
+    if (action === 'currency') return aiConvertCurrency(arg, arguments[2], arguments[3]);
     return { ok: false, msg: '未知操作' };
   } catch (e) { return { ok: false, error: e.message }; }
 }

@@ -366,6 +366,124 @@ const TOOLS = [
         required: ['action']
       }
     }
+  },
+  // ============ 高频常用功能（第三批） ============
+  {
+    type: 'function',
+    function: {
+      name: 'generate_password',
+      description: '生成一个随机安全密码（可指定长度和是否含特殊字符）',
+      parameters: {
+        type: 'object',
+        properties: {
+          length: { type: 'number', description: '密码长度，默认 16，范围 8-64' },
+          symbols: { type: 'boolean', description: '是否包含特殊符号，默认 true' }
+        },
+        required: []
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'convert_unit',
+      description: '单位换算：长度、重量、温度、面积、体积、速度、存储。如"10公里转米""100斤转公斤""32华氏度转摄氏度"',
+      parameters: {
+        type: 'object',
+        properties: {
+          value: { type: 'number', description: '数值' },
+          from: { type: 'string', description: '源单位，如 km、m、kg、斤、c(摄氏度)、f(华氏度)、GB、MB' },
+          to: { type: 'string', description: '目标单位' }
+        },
+        required: ['value', 'from', 'to']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'random_pick',
+      description: '随机决策：掷骰子、抛硬币、抽签、随机选一个、生成随机数',
+      parameters: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['dice', 'coin', 'number', 'pick'], description: 'dice=掷骰子, coin=抛硬币, number=随机数, pick=从候选中选一个' },
+          min: { type: 'number', description: '随机数下限（kind=number 时）' },
+          max: { type: 'number', description: '随机数上限（kind=number 时）' },
+          options: { type: 'string', description: '候选列表，用逗号或顿号分隔（kind=pick 时），如"吃火锅,吃烧烤,吃面"' }
+        },
+        required: ['kind']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'make_qrcode',
+      description: '把文字或网址生成二维码图片，保存到桌面或指定路径',
+      parameters: {
+        type: 'object',
+        properties: {
+          text: { type: 'string', description: '要编码的文字或网址' },
+          save_path: { type: 'string', description: '保存路径，留空存到桌面 二维码.png' }
+        },
+        required: ['text']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'text_tools',
+      description: '文本处理：统计字数、大小写转换、去重行、反转、去除空白',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['count', 'upper', 'lower', 'reverse', 'dedupe', 'trim'], description: 'count=统计字数, upper=转大写, lower=转小写, reverse=反转, dedupe=按行去重, trim=去除多余空白' },
+          text: { type: 'string', description: '要处理的文本' }
+        },
+        required: ['action', 'text']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'pick_color',
+      description: '从屏幕取色，返回鼠标所在位置的颜色值（RGB 和十六进制）',
+      parameters: { type: 'object', properties: {}, required: [] }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'pomodoro',
+      description: '启动一个番茄钟/专注计时：专注指定分钟后提醒休息',
+      parameters: {
+        type: 'object',
+        properties: {
+          minutes: { type: 'number', description: '专注分钟数，默认 25' },
+          text: { type: 'string', description: '这次专注的任务名，如 写周报' }
+        },
+        required: []
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'convert_currency',
+      description: '汇率换算（联网查实时汇率），如"100美元换人民币"',
+      parameters: {
+        type: 'object',
+        properties: {
+          amount: { type: 'number', description: '金额' },
+          from: { type: 'string', description: '源货币代码，如 USD、CNY、EUR、JPY' },
+          to: { type: 'string', description: '目标货币代码' }
+        },
+        required: ['amount', 'from', 'to']
+      }
+    }
   }
 ];
 
@@ -561,6 +679,9 @@ function createAssistant(ctx) {
 - 列文件：list_files；清空回收站：empty_trash（先提醒）；截图：take_screenshot
 - 排查卡顿：list_processes（看谁占内存）；结束卡死进程：kill_process；启动程序：start_process
 - 算数学：calculate；定时关机/重启：shutdown_timer
+- 生成密码：generate_password；单位换算：convert_unit；随机决策：random_pick（掷骰子/抛硬币/抽签）
+- 生成二维码：make_qrcode；文本处理：text_tools（字数/大小写/去重）；屏幕取色：pick_color
+- 番茄钟：pomodoro；汇率换算：convert_currency
 【重要】用户要求打开 GeekHub 的任何功能（包括待办事项、助手系统里的小页面、右键菜单里的功能、设置页等），都要调用 open_tool 尝试，不要回答"我打不开""我没有这个工具""你得手动点"——你确实有 open_tool 能打开这些！即使不确定名字，也要试着调用一次。${memText}
 ${cfg.systemPrompt || ''}`;
   }
@@ -606,6 +727,15 @@ ${cfg.systemPrompt || ''}`;
         case 'translate': result = ctx.execTool('translate', args.text, args.target); break;
         case 'countdown': result = ctx.execTool('countdown', args.seconds, args.text); break;
         case 'shutdown_timer': result = ctx.execTool('shutdown', args.action, args.minutes); break;
+        // 高频常用功能（第三批）
+        case 'generate_password': result = ctx.execTool('genpwd', args.length, args.symbols); break;
+        case 'convert_unit': result = ctx.execTool('convert', args.value, args.from, args.to); break;
+        case 'random_pick': result = ctx.execTool('random', args.kind, args.min, args.max, args.options); break;
+        case 'make_qrcode': result = ctx.execTool('qrcode', args.text, args.save_path); break;
+        case 'text_tools': result = ctx.execTool('texttool', args.action, args.text); break;
+        case 'pick_color': result = ctx.execTool('pickcolor'); break;
+        case 'pomodoro': result = ctx.execTool('pomodoro', args.minutes, args.text); break;
+        case 'convert_currency': result = await ctx.execTool('currency', args.amount, args.from, args.to); break;
         default: result = { ok: false, msg: '未知工具：' + name };
       }
       if (ctx.onAction) ctx.onAction(name, args, result);
