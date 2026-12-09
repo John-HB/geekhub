@@ -1,6 +1,6 @@
 {
   "name": "geekhub",
-  "version": "1.0.0",
+  "version": "1.1.40",
   "description": "GeekHub - 可扩展的桌面工具聚合平台",
   "main": "src/main.js",
   "scripts": {
@@ -8,7 +8,8 @@
     "sync-models": "node scripts/sync-models.js",
     "start": "electron .",
     "build": "electron-builder --win --x64",
-    "build:dir": "electron-builder --win --dir"
+    "build:dir": "electron-builder --win --dir",
+    "build:setup": "electron-builder --win --x64 --config.nsis.artifactName=GeekHub-Setup-${version}.exe"
   },
   "build": {
     "appId": "com.geekhub.shell",
@@ -36,11 +37,19 @@
       }
     ],
     "win": {
-      "target": "portable",
+      "target": "nsis",
       "icon": "assets/icon.ico"
     },
-    "portable": {
-      "artifactName": "GeekHub.exe"
+    "nsis": {
+      "artifactName": "GeekHub-Setup-${version}.exe",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "GeekHub",
+      "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh"
     }
   },
   "devDependencies": {
