@@ -20,6 +20,8 @@
       "src/**/*",
       "package.json",
       "version.json",
+      "filelist.json",
+      "CHANGELOG.md",
       "dye_model.py",
       "dye_mao.py"
     ],
