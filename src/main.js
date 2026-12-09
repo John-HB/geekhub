@@ -203,17 +203,41 @@ let _changelogCache = null, _changelogTs = 0;
 function changelogGet() {
   // 缓存降到1分钟：日志频繁更新，缓存太久会看不到新版本记录
   if (_changelogCache && Date.now() - _changelogTs < 60000) return Promise.resolve(_changelogCache);
-  // 分支引用(@master)被代理/CDN缓存锁死，用固定commit地址读最新（不可缓存）
-  const commitLog = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_COMMIT}/CHANGELOG.md`;
-  const tryGet = (u) => httpsGet(u, 30000).then(b => b.toString('utf-8')).catch(() => null);
-  tryGet(commitLog)
-    .then(t => (t && t.includes('#')) ? t : tryGet(`https://cdn.gh-proxy.com/` + commitLog))
-    .then(t => (t && t.includes('#')) ? t : tryGet(`https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/CHANGELOG.md?t=` + Date.now()))
-    .then(t => (t && t.includes('#')) ? t : tryGet(`https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/CHANGELOG.md?t=` + Date.now()))
-    .then(text => {
-      if (text && text.includes('#')) { _changelogCache = text; _changelogTs = Date.now(); return text; }
-      return null;
-    });
+  // 【关键】不能优先读固定 commit（HUB_COMMIT 指旧版本 → 日志永远停在旧版）。
+  // 改为多源并发读取，取「最新版本记录」的那份，避免 CDN 缓存旧日志误导。
+  const ts = Date.now();
+  const branchLog = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/CHANGELOG.md`;
+  const sources = [
+    `https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/contents/CHANGELOG.md?ref=${HUB_BRANCH}&t=${ts}`,
+    branchLog + '?t=' + ts,
+    `https://github.com/${HUB_OWNER}/${HUB_REPO}/raw/refs/heads/${HUB_BRANCH}/CHANGELOG.md?x=${ts}`,
+    `https://gh-proxy.com/` + branchLog,
+    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/CHANGELOG.md?t=${ts}`,
+    `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/main/CHANGELOG.md?t=${ts}`
+  ];
+  const tryGet = (u) => httpsGet(u, 20000).then(b => b.toString('utf-8')).catch(() => null);
+  // 从日志文本里解析出最新版本 vX.Y.Z
+  const headVersion = (t) => {
+    if (!t || !t.includes('#')) return null;
+    const m = t.match(/##\s*v?(\d+\.\d+\.\d+)/i);
+    return m ? m[1] : null;
+  };
+  return Promise.all(sources.map(async (u) => {
+    let t = await tryGet(u);
+    if (t && u.includes('api.github.com/contents')) {
+      try { const meta = JSON.parse(t); t = Buffer.from(meta.content, 'base64').toString('utf-8'); } catch (e) { return null; }
+    }
+    return t;
+  })).then(list => {
+    let best = null, bestV = null;
+    for (const t of list) {
+      const v = headVersion(t);
+      if (!v) continue;
+      if (!bestV || verCompare(v, bestV) > 0) { bestV = v; best = t; }
+    }
+    if (best) { _changelogCache = best; _changelogTs = Date.now(); }
+    return best;
+  });
 }
 ipcMain.handle('changelog-get', () => changelogGet());
 function openChangelog() {
