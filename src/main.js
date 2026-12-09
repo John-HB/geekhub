@@ -2902,30 +2902,26 @@ function diffRemoteFiles(files) {
     } catch (e) { return true; }
   });
 }
-// 版本号检查：只走 jsDelivr CDN（国内稳定可达），不碰 api.github.com（常被墙/限流403）
-// 用带时间戳的 URL 破 CDN 缓存；失败返回 null，绝不抛错
+// 版本号检查：多源并发读取，取最高版本（防止某个 CDN 缓存旧版本误导用户）
+// 关键教训：raw.githubusercontent.com 即使带时间戳也可能缓存旧版（实测读到 1.1.28 而实际已 1.1.33），
+// 且原逻辑「第一个成功就 return」会被缓存旧版骗到。改为收集所有来源后取最大的版本号。
 async function remoteVersionGet() {
-  // 【关键】版本检查必须读「分支最新」version.json，绝不能用写死的 HUB_COMMIT：
-  // HUB_COMMIT 写在客户端代码里，旧客户端的 commit 指向旧版本 → 永远读旧版本号 →
-  // 检测不到新版本，只能靠重装 setup 更新代码（死锁）。
-  // raw.githubusercontent.com 的分支地址带时间戳可破缓存、且始终返回分支最新版本。
+  const ts = Date.now();
   const rawV = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/version.json`;
   const rawMain = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/main/version.json`;
-  const commitV = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_COMMIT}/version.json`;
-  for (const u of [
-    // 优先：GitHub API（返回 base64 内容，几乎无缓存，最可靠）
-    `https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/contents/version.json?ref=${HUB_BRANCH}&t=` + Date.now(),
-    // 其次：github.com/raw 与 gh-proxy（同样无缓存）
-    `https://github.com/${HUB_OWNER}/${HUB_REPO}/raw/refs/heads/${HUB_BRANCH}/version.json?x=` + Date.now(),
+  const sources = [
+    `https://api.github.com/repos/${HUB_OWNER}/${HUB_REPO}/contents/version.json?ref=${HUB_BRANCH}&t=${ts}`,
+    `https://github.com/${HUB_OWNER}/${HUB_REPO}/raw/refs/heads/${HUB_BRANCH}/version.json?x=${ts}`,
     `https://gh-proxy.com/` + rawV,
-    // 兜底：raw.githubusercontent.com 分支（有 CDN 缓存延迟，可能读到旧版）
-    rawV + '?t=' + Date.now(),
-    rawMain + '?t=' + Date.now(),
-    commitV,
-    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@master/version.json?x=` + Math.random()
-  ]) {
+    rawV + '?t=' + ts,
+    rawMain + '?t=' + ts,
+    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@master/version.json?x=` + Math.random(),
+    `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@main/version.json?x=` + Math.random()
+  ];
+  // 并发拉取，单个源失败不影响其他源
+  const results = await Promise.all(sources.map(async (u) => {
     try {
-      const txt = (await httpsGet(u, 25000)).toString('utf-8');
+      const txt = (await httpsGet(u, 15000)).toString('utf-8');
       let j;
       if (u.includes('api.github.com/contents')) {
         const meta = JSON.parse(txt);                       // API 返回 {content: base64}
@@ -2933,10 +2929,16 @@ async function remoteVersionGet() {
       } else {
         j = JSON.parse(txt);
       }
-      if (j && j.version) return j.version;
-    } catch (e) {}
+      return (j && j.version) ? String(j.version) : null;
+    } catch (e) { return null; }
+  }));
+  // 取最高版本（语义化版本比较），任何一个源读到新版即可发现更新
+  let best = null;
+  for (const v of results) {
+    if (!v) continue;
+    if (!best || verCompare(v, best) > 0) best = v;
   }
-  return null;
+  return best;
 }
 function verCompare(a, b) {
   const pa = String(a || '0').split('.').map(Number), pb = String(b || '0').split('.').map(Number);
