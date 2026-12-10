@@ -56,7 +56,8 @@ let noteWindow = null;              // 便签窗口
 let noteText = '';                  // 便签内容
 let mdWindow = null;                // Markdown 预览窗口
 let aiWindow = null;                // AI 助手聊天窗口
-let aiConfig = { baseUrl: '', apiKey: '', model: '', systemPrompt: '' }; // AI 助手配置（存 settings.json）
+let aiConfig = { baseUrl: '', apiKey: '', model: '', systemPrompt: '', contextSize: 8192 }; // AI 助手配置（存 settings.json）
+let aiConfigs = [];  // 历史配置 [{ name, baseUrl, apiKey, model, systemPrompt, contextSize }]
 let aiMemory = {};                  // AI 助手长期记忆 { key: value }
 // 故障速查本：现场问题记录（现象/原因/解法/触发词），独立文件存储
 const ISSUES_FILE = path.join(app.getPath('userData'), 'issues.json');
@@ -90,6 +91,7 @@ function loadSettings() {
     if (s.switchInterval) switchInterval = s.switchInterval;
     if (s.petBond && typeof s.petBond === 'object') petBond = s.petBond;
     if (s.aiConfig && typeof s.aiConfig === 'object') aiConfig = Object.assign(aiConfig, s.aiConfig);
+    if (Array.isArray(s.aiConfigs)) aiConfigs = s.aiConfigs;
     if (s.aiMemory && typeof s.aiMemory === 'object') aiMemory = s.aiMemory;
     if (Array.isArray(s.todos)) todos = s.todos.filter(t => t && t.text);
     if (s.gameState && typeof s.gameState === 'object') {
@@ -153,7 +155,7 @@ function saveSettings() {
     petTheme, uiTheme, petMode, live2dModel, live2dSize, followSpeed, eyeSpeed,
     followMouse: phys.follow, favorites, switchGroups, switchGroup, petRunMode,
     switchInterval, petGrowth, petBond, noteText, dailyData,
-    coins, inventory, workState, gameState, aiConfig, aiMemory, todos, bagSlots, clipboardWatch: clipboardWatchEnabled,
+    coins, inventory, workState, gameState, aiConfig, aiConfigs, aiMemory, todos, bagSlots, clipboardWatch: clipboardWatchEnabled,
     outfitFamilies: OUTFIT_FAMILIES, customNames: MODEL_NAMES, desktopGroups, desktopItemMap, drawerStyle, drawerRoot, petFps,
     levelSystem: levelSystemKey, updateCommit, autoUpdateCheck, lastVersion
   })); } catch (e) {}
@@ -4406,6 +4408,31 @@ ipcMain.handle('ai-chat-stream', (e, text) => {
 });
 ipcMain.handle('ai-config', () => aiConfig);
 ipcMain.handle('ai-config-set', (e, cfg) => { aiConfig = Object.assign(aiConfig, cfg || {}); saveSettings(); return { ok: true }; });
+// ===== AI 历史配置：保存多套，随时切换 =====
+ipcMain.handle('ai-configs-list', () => ({ ok: true, configs: aiConfigs.map(c => ({ name: c.name, model: c.model, baseUrl: c.baseUrl, contextSize: c.contextSize || 8192 })) }));
+ipcMain.handle('ai-config-save', (e, name) => {
+  const nm = String(name || '').trim();
+  if (!nm) return { ok: false, msg: '请填配置名称' };
+  const snap = { name: nm, baseUrl: aiConfig.baseUrl || '', apiKey: aiConfig.apiKey || '', model: aiConfig.model || '', systemPrompt: aiConfig.systemPrompt || '', contextSize: aiConfig.contextSize || 8192 };
+  const idx = aiConfigs.findIndex(c => c.name === nm);
+  if (idx >= 0) aiConfigs[idx] = snap; else aiConfigs.push(snap);
+  if (aiConfigs.length > 10) aiConfigs.shift();
+  saveSettings();
+  return { ok: true, msg: '已保存配置：' + nm, name: nm };
+});
+ipcMain.handle('ai-config-load', (e, name) => {
+  const c = aiConfigs.find(x => x.name === name);
+  if (!c) return { ok: false, msg: '没找到配置：' + name };
+  aiConfig = Object.assign({}, c);
+  saveSettings();
+  return { ok: true, msg: '已切换到：' + name, config: aiConfig };
+});
+ipcMain.handle('ai-config-delete', (e, name) => {
+  const n = aiConfigs.length;
+  aiConfigs = aiConfigs.filter(x => x.name !== name);
+  saveSettings();
+  return { ok: true, msg: aiConfigs.length < n ? '已删除：' + name : '没找到配置' };
+});
 ipcMain.handle('ai-test', () => ai.testConfig());
 ipcMain.handle('ai-models', (e, cfg) => ai.listModels(cfg));
 ipcMain.handle('ai-clear', () => { ai.clearHistory(); return { ok: true }; });
