@@ -66,11 +66,18 @@
     m.btnRegen.style.display = 'none';
 
     let full = '';
-    let stopped = false;
+    let finished = false;
     const onDelta = (d) => { full += d; m.bubble.textContent = full; msgs.scrollTop = msgs.scrollHeight; };
-    const onDone = (f) => { full = f || full; m.bubble.textContent = full || '（无内容）'; finish(); };
+    const onDone = (f) => {
+      // 停止时主进程发的是"（已停止）"占位，保留已生成内容更合理
+      if (f && f !== '（已停止）' && f !== '（响应超时，请重试）') full = f;
+      m.bubble.textContent = full || '（无内容）';
+      finish();
+    };
     const onErr = (msg) => { m.bubble.textContent = '😵 ' + msg; m.bubble.classList.add('err'); finish(); };
     const finish = () => {
+      if (finished) return;
+      finished = true; clearTimeout(watchdog);
       busy = false; sendBtn.disabled = false; sendBtn.textContent = '发送';
       sendBtn.classList.remove('stop');
       m.btnStop.style.display = 'none';
@@ -78,6 +85,11 @@
       if (full) m.btnCopy.style.display = '';
       input.focus();
     };
+    // 渲染层看门狗：35 秒无论如何解除 busy，绝不卡死
+    const watchdog = setTimeout(() => {
+      if (!full) m.bubble.textContent = '😵 响应超时，请重试或检查网络';
+      finish();
+    }, 35000);
 
     // 优先用流式，失败回退普通
     if (window.api.aiChatStream && window.api.onStreamDelta) {
@@ -346,21 +358,37 @@
       const steps = it.steps || [];
       return `
       <div class="issue-card" data-id="${escHtml(it.id)}">
-        <div class="ic-top">
+        <div class="ic-head">
           <span class="ic-cat">${escHtml(it.category || '其他')}</span>
           <span class="ic-title">${escHtml(it.title)}</span>
-          <span class="ic-hits">查到 ${it.hits || 0} 次</span>
+          <span class="ic-hits">${it.hits || 0}次</span>
+          <span class="ic-toggle">▾</span>
         </div>
-        <div class="ic-body">
+        <div class="ic-detail" style="display:none">
           ${it.symptom ? `<div><b>现象：</b>${escHtml(it.symptom)}</div>` : ''}
           ${it.cause ? `<div><b>原因：</b>${escHtml(it.cause)}</div>` : ''}
-          ${steps.length ? `<div class="ic-steps"><b>排查步骤：</b><ol>${steps.map(s => `<li>${escHtml(s)}</li>`).join('')}</ol></div>` : ''}
+          ${steps.length ? `<div class="ic-steps"><b>排查步骤（${steps.length}步）：</b><ol>${steps.map(s => `<li>${escHtml(s)}</li>`).join('')}</ol></div>` : ''}
+          ${it.tags && it.tags.length ? `<div class="ic-tags">触发词：${it.tags.map(escHtml).join(' · ')}</div>` : ''}
+          <div class="ic-actions"><button class="btn-ghost ic-edit">编辑</button><button class="btn-ghost ic-del">删除</button></div>
         </div>
-        ${it.tags && it.tags.length ? `<div class="ic-tags">触发词：${it.tags.map(escHtml).join(' · ')}</div>` : ''}
       </div>`;
     }).join('');
     box.querySelectorAll('.issue-card').forEach(card => {
-      card.onclick = () => openIssueForm(card.dataset.id);
+      const head = card.querySelector('.ic-head');
+      const detail = card.querySelector('.ic-detail');
+      const toggle = card.querySelector('.ic-toggle');
+      head.onclick = () => {
+        const open = detail.style.display !== 'none';
+        detail.style.display = open ? 'none' : '';
+        toggle.textContent = open ? '▾' : '▴';
+      };
+      card.querySelector('.ic-edit').onclick = (e) => { e.stopPropagation(); openIssueForm(card.dataset.id); };
+      card.querySelector('.ic-del').onclick = async (e) => {
+        e.stopPropagation();
+        if (!confirm('确定删除这条记录？')) return;
+        await window.api.issueDelete(card.dataset.id);
+        refreshIssues($('#issueQuery').value.trim());
+      };
     });
   }
   async function refreshIssues(q) {
@@ -381,14 +409,13 @@
         const it = (res.issues || []).find(x => x.id === id);
         if (!it) return;
         $('#ifTitle').value = it.title || '';
-        $('#ifCategory').value = it.category || '其他';
         $('#ifSymptom').value = it.symptom || '';
         $('#ifCause').value = it.cause || '';
         $('#ifSteps').value = (it.steps || []).join('\n');
         $('#ifTags').value = (it.tags || []).join(', ');
       });
     } else {
-      $('#ifTitle').value = ''; $('#ifCategory').value = issueCategoriesList[0] || '电池/BMS';
+      $('#ifTitle').value = '';
       $('#ifSymptom').value = ''; $('#ifCause').value = ''; $('#ifSteps').value = ''; $('#ifTags').value = '';
     }
     $('#ifTitle').focus();
@@ -411,7 +438,6 @@
   $('#btnIssueSave').onclick = async () => {
     const data = {
       title: $('#ifTitle').value.trim(),
-      category: $('#ifCategory').value.trim(),
       symptom: $('#ifSymptom').value.trim(),
       cause: $('#ifCause').value.trim(),
       steps: $('#ifSteps').value.trim(),
