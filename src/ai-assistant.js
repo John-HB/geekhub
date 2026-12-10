@@ -638,7 +638,10 @@ function createAssistant(ctx) {
       const base = parseBaseUrl(cfg.baseUrl);
       if (!base) throw new Error('API 地址格式不对，请检查是否填到 /v1');
       const path = buildEndpointPath(base, '/chat/completions');
-      return rawRequest({ base, method: 'POST', path, body: JSON.stringify(payload), timeoutMs });
+      // 上下文大小（最大输出 token）：用户在设置页配置，默认 8192
+      const withSize = Object.assign({}, payload);
+      if (withSize.max_tokens == null && cfg.contextSize) withSize.max_tokens = Number(cfg.contextSize) || 8192;
+      return rawRequest({ base, method: 'POST', path, body: JSON.stringify(withSize), timeoutMs });
     }).catch(e => { throw new Error(friendlyError(e)); });
   }
 
@@ -654,7 +657,10 @@ function createAssistant(ctx) {
     try { base = parseBaseUrl(cfg.baseUrl); } catch (e) { onError(e); return { abort() {} }; }
     if (!base) { onError(new Error('API 地址格式不对')); return { abort() {} }; }
     const path = buildEndpointPath(base, '/chat/completions');
-    const body = JSON.stringify(Object.assign({}, payload, { stream: true }));
+    // 上下文大小（最大输出 token）：用户在设置页配置，默认 8192
+    const finalPayload = Object.assign({}, payload, { stream: true });
+    if (finalPayload.max_tokens == null && cfg.contextSize) finalPayload.max_tokens = Number(cfg.contextSize) || 8192;
+    const body = JSON.stringify(finalPayload);
     const mod = base.isHttps ? https : http;
     const req = mod.request({
       hostname: base.hostname, port: base.port, path, method: 'POST',
