@@ -645,7 +645,7 @@ function createAssistant(ctx) {
     }).catch(e => { throw new Error(friendlyError(e)); });
   }
 
-  // 流式请求（SSE）：逐段回调 onDelta(text)，结束回调 onDone(fullText)
+  // 流式请求（SSE）：带 system prompt + tools，先跑工具调用循环，再流式输出最终答案
   // 返回 { abort } 用于中途停止
   function chatStream(payload, onDelta, onDone, onError) {
     const cfg = ctx.getConfig();
@@ -657,57 +657,90 @@ function createAssistant(ctx) {
     try { base = parseBaseUrl(cfg.baseUrl); } catch (e) { onError(e); return { abort() {} }; }
     if (!base) { onError(new Error('API 地址格式不对')); return { abort() {} }; }
     const path = buildEndpointPath(base, '/chat/completions');
-    // 上下文大小（最大输出 token）：用户在设置页配置，默认 8192
-    const finalPayload = Object.assign({}, payload, { stream: true });
-    if (finalPayload.max_tokens == null && cfg.contextSize) finalPayload.max_tokens = Number(cfg.contextSize) || 8192;
-    const body = JSON.stringify(finalPayload);
-    const mod = base.isHttps ? https : http;
-    const req = mod.request({
-      hostname: base.hostname, port: base.port, path, method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + cfg.apiKey,
-        'Accept': 'text/event-stream',
-        'Content-Length': Buffer.byteLength(body)
-      },
-      timeout: 120000
-    }, (res) => {
-      if (res.statusCode < 200 || res.statusCode >= 300) {
-        let text = '';
-        res.on('data', c => text += c);
-        res.on('end', () => {
-          let msg = text.slice(0, 300);
-          try { const j = JSON.parse(text); msg = (j.error && (j.error.message || j.error)) || msg; } catch (e) {}
-          onError(new Error(friendlyError({ statusCode: res.statusCode, message: msg })));
+    const userText = (payload.messages && payload.messages[0] && payload.messages[0].content) || '';
+    const historyStart = history.length;
+    history.push({ role: 'user', content: String(userText) });
+    if (history.length > MAX_HISTORY) history.splice(0, history.length - MAX_HISTORY);
+    // 完整 messages：system + 历史（和 chat() 一致，工具/人设/排查本逻辑才生效）
+    const messages = [{ role: 'system', content: buildSystemPrompt() }, ...history];
+    let aborted = false, activeReq = null;
+
+    function streamAnswer() {
+      return new Promise((resolve) => {
+        const finalPayload = Object.assign({}, payload, {
+          model: cfg.model, messages, stream: true
         });
-        return;
-      }
-      let buf = '';
-      let full = '';
-      res.on('data', (chunk) => {
-        buf += chunk.toString('utf-8');
-        let idx;
-        while ((idx = buf.indexOf('\n')) >= 0) {
-          const line = buf.slice(0, idx).replace(/\r$/, '');
-          buf = buf.slice(idx + 1);
-          if (!line.startsWith('data:')) continue;
-          const data = line.slice(5).trim();
-          if (data === '[DONE]') continue;
-          try {
-            const j = JSON.parse(data);
-            const delta = j.choices && j.choices[0] && j.choices[0].delta;
-            if (delta && delta.content) { full += delta.content; onDelta(delta.content); }
-          } catch (e) {}
-        }
+        delete finalPayload.messages; // 上面已用 messages 变量，避免 payload 覆盖
+        finalPayload.messages = messages;
+        if (finalPayload.max_tokens == null && cfg.contextSize) finalPayload.max_tokens = Number(cfg.contextSize) || 8192;
+        const body = JSON.stringify(finalPayload);
+        const mod = base.isHttps ? https : http;
+        const req = mod.request({
+          hostname: base.hostname, port: base.port, path, method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + cfg.apiKey,
+            'Accept': 'text/event-stream', 'Content-Length': Buffer.byteLength(body) },
+          timeout: 120000
+        }, (res) => {
+          if (res.statusCode < 200 || res.statusCode >= 300) {
+            let text = '';
+            res.on('data', c => text += c);
+            res.on('end', () => {
+              let msg = text.slice(0, 300);
+              try { const j = JSON.parse(text); msg = (j.error && (j.error.message || j.error)) || msg; } catch (e) {}
+              onError(new Error(friendlyError({ statusCode: res.statusCode, message: msg })));
+              resolve();
+            });
+            return;
+          }
+          let buf = '', full = '';
+          res.on('data', (chunk) => {
+            buf += chunk.toString('utf-8');
+            let idx;
+            while ((idx = buf.indexOf('\n')) >= 0) {
+              const line = buf.slice(0, idx).replace(/\r$/, '');
+              buf = buf.slice(idx + 1);
+              if (!line.startsWith('data:')) continue;
+              const data = line.slice(5).trim();
+              if (data === '[DONE]') continue;
+              try {
+                const j = JSON.parse(data);
+                const delta = j.choices && j.choices[0] && j.choices[0].delta;
+                if (delta && delta.content) { full += delta.content; onDelta(delta.content); }
+              } catch (e) {}
+            }
+          });
+          res.on('end', () => {
+            if (full) history.push({ role: 'assistant', content: full });
+            if (history.length > MAX_HISTORY) history.splice(0, history.length - MAX_HISTORY);
+            onDone(full); resolve();
+          });
+          res.on('error', (e) => { onError(new Error(friendlyError(e))); resolve(); });
+        });
+        req.on('timeout', () => { req.destroy(); onError(new Error('请求超时，请检查网络连接')); resolve(); });
+        req.on('error', (e) => { if (!aborted) onError(new Error(friendlyError(e))); resolve(); });
+        activeReq = req;
+        req.write(body); req.end();
       });
-      res.on('end', () => { onDone(full); });
-      res.on('error', (e) => onError(new Error(friendlyError(e))));
-    });
-    req.on('timeout', () => { req.destroy(); onError(new Error('请求超时，请检查网络连接')); });
-    req.on('error', (e) => onError(new Error(friendlyError(e))));
-    req.write(body);
-    req.end();
-    return { abort: () => { try { req.destroy(); } catch (e) {} } };
+    }
+
+    // 先非流式跑一轮，看模型要不要调工具（带 system + tools）
+    apiRequest({ model: cfg.model, messages, tools: TOOLS, tool_choice: 'auto', temperature: 0.7 })
+      .then(async (resp) => {
+        if (aborted) return;
+        let choice = resp.choices && resp.choices[0];
+        for (let round = 0; round < 5 && choice && choice.message && choice.message.tool_calls && choice.message.tool_calls.length && !aborted; round++) {
+          messages.push(choice.message);
+          for (const call of choice.message.tool_calls) messages.push(await execToolCall(call));
+          resp = await apiRequest({ model: cfg.model, messages, tools: TOOLS, tool_choice: 'auto', temperature: 0.7 });
+          choice = resp.choices && resp.choices[0];
+        }
+        if (aborted) return;
+        // 统一流式输出最终答案，保留逐字显示体验
+        await streamAnswer();
+      })
+      .catch((e) => { history.length = historyStart; onError(e instanceof Error ? e : new Error(String(e))); });
+
+    return { abort: () => { aborted = true; try { if (activeReq) activeReq.destroy(); } catch (e) {} } };
   }
 
   function buildSystemPrompt() {
