@@ -494,8 +494,7 @@ const TOOLS = [
       parameters: {
         type: 'object',
         properties: {
-          title: { type: 'string', description: '一句话标题，如"电池簇压差过大告警"' },
-          category: { type: 'string', description: '设备分类，从这些里选：电池/BMS、PCS/逆变器、EMS/监控、温控/消防、通信/网络、并离网/并网、配电/电气、软件/平台、其他' },
+          title: { type: 'string', description: '一句话标题，如"电池簇压差过大告警"（分类会自动判断，不用填）' },
           symptom: { type: 'string', description: '现象：现场看到什么、报什么告警/故障码、什么工况下出现' },
           cause: { type: 'string', description: '原因：可能的原因（可多条）' },
           steps: { type: 'string', description: '排查步骤：一步一步怎么查，每行一步（这是最重要的字段）' },
@@ -739,7 +738,7 @@ function createAssistant(ctx) {
   * 命中后不要立刻甩出全部步骤。先按记录里的现象，用 1-2 个关键问题向用户确认具体情况（例如"是充电还是放电时出现的？""告警的是哪个簇/哪台设备？""有没有故障码？"），确认后再给出该记录的 steps 排查步骤，并按现场情况裁剪调整
   * 若有多个候选记录，列出候选让用户选，或追问关键差异点
   * 没命中时明确说"排查本里没有这个记录"，给出基于常识的建议，并提示用户解决后可以把步骤记进去
-  * 用户说"记一下这个问题/记录现场问题"时用 record_issue 存，category 要选对，steps 按一行一步记录
+  * 用户说"记一下这个问题/记录现场问题"时用 record_issue 存，分类会自动判断不用填，steps 按一行一步记录
   * 用户问"有哪些记录/覆盖哪些设备"用 list_issues 或 issue_categories
 【重要】用户要求打开 GeekHub 的任何功能（包括待办事项、助手系统里的小页面、右键菜单里的功能、设置页等），都要调用 open_tool 尝试，不要回答"我打不开""我没有这个工具""你得手动点"——你确实有 open_tool 能打开这些！即使不确定名字，也要试着调用一次。${memText}
 ${cfg.systemPrompt || ''}`;
