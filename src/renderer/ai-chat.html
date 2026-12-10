@@ -98,14 +98,18 @@
   .issue-card:hover{border-color:var(--accent)}
   .issue-card .ic-top{display:flex;align-items:center;gap:8px;margin-bottom:4px}
   .issue-card .ic-title{font-size:13px;font-weight:500;color:var(--text);flex:1}
+  .issue-card .ic-cat{font-size:11px;color:var(--accent);border:1px solid var(--border);border-radius:10px;padding:1px 7px;white-space:nowrap}
   .issue-card .ic-hits{font-size:11px;color:var(--muted)}
   .issue-card .ic-body{font-size:12px;line-height:1.6;color:var(--muted-foreground)}
   .issue-card .ic-body b{color:var(--accent);font-weight:500}
+  .issue-card .ic-steps ol{margin:4px 0 0;padding-left:20px}
+  .issue-card .ic-steps li{margin:2px 0}
   .issue-card .ic-tags{margin-top:6px;font-size:11px;color:var(--muted)}
   .issue-form{display:none;border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px;background:var(--bg)}
   .issue-form.show{display:block}
   .issue-form input,.issue-form textarea{width:100%;margin-bottom:6px}
   .issue-form textarea{min-height:52px;resize:vertical}
+  .issue-form #ifSteps{border-left:3px solid var(--accent)}
   .issue-form .row{margin-top:8px}
   .issue-empty{text-align:center;color:var(--muted);padding:24px;font-size:12px}
   .mem-list{margin-top:8px}
@@ -204,19 +208,31 @@
 <!-- 故障速查本面板 -->
 <div class="overlay" id="issuesPanel">
   <div class="panel">
-    <h2>📖 故障速查本</h2>
-    <p style="font-size:12px;color:var(--muted);margin:0 0 8px">现场问题的现象 / 原因 / 解法，搜索关键词秒级定位。也可以直接跟助手说「记一个问题」或「查一下XX」。</p>
+    <h2>📖 储能现场排查本</h2>
+    <p style="font-size:12px;color:var(--muted);margin:0 0 8px">沉淀现场问题的排查经验：现象 / 原因 / 排查步骤。搜索关键词定位，或直接问助手「现场有个XX问题」，它会先追问确认再给步骤。</p>
     <div class="issue-search">
-      <input id="issueQuery" placeholder="搜现象、原因、标签，如：更新 显示旧版本">
+      <input id="issueQuery" placeholder="搜现象、原因、标签，如：压差 BMS告警 PCS不启动">
+      <select id="issueCategory" style="width:auto;max-width:140px"><option value="">全部分类</option></select>
       <button class="btn-primary" id="btnIssueSearch" style="width:auto;padding:8px 14px">搜索</button>
       <button class="btn-ghost" id="btnIssueNew" style="width:auto;padding:8px 14px">＋ 新增</button>
     </div>
     <div class="issue-form" id="issueForm">
-      <input id="ifTitle" placeholder="标题：一句话概括，如 检查更新一直显示旧版本">
-      <textarea id="ifSymptom" placeholder="现象：看到什么、报什么错"></textarea>
-      <textarea id="ifCause" placeholder="原因：为什么会这样"></textarea>
-      <textarea id="ifFix" placeholder="解法：怎么修的、步骤是什么"></textarea>
-      <input id="ifTags" placeholder="触发词/标签：逗号分隔，如 更新,版本,CDN,缓存">
+      <input id="ifTitle" placeholder="标题：一句话概括，如 电池簇压差过大告警">
+      <select id="ifCategory" style="width:auto">
+        <option value="电池/BMS">电池/BMS</option>
+        <option value="PCS/逆变器">PCS/逆变器</option>
+        <option value="EMS/监控">EMS/监控</option>
+        <option value="温控/消防">温控/消防</option>
+        <option value="通信/网络">通信/网络</option>
+        <option value="并离网/并网">并离网/并网</option>
+        <option value="配电/电气">配电/电气</option>
+        <option value="软件/平台">软件/平台</option>
+        <option value="其他">其他</option>
+      </select>
+      <textarea id="ifSymptom" placeholder="现象：现场看到什么、报什么告警/故障码、什么工况下出现"></textarea>
+      <textarea id="ifCause" placeholder="可能的原因（可多条）"></textarea>
+      <textarea id="ifSteps" placeholder="排查步骤：一行一步&#10;例如：&#10;确认告警簇号与单体编号，记录SOC、电流、温度&#10;对比该簇与其他簇的总压和单体电压&#10;现场实测电压，与BMS采样值比对" style="min-height:110px"></textarea>
+      <input id="ifTags" placeholder="触发词/标签：逗号分隔，如 压差,单体电压,BMS告警,均衡">
       <div class="row">
         <button class="btn-primary" id="btnIssueSave" style="width:auto;padding:8px 14px">保存</button>
         <button class="btn-ghost" id="btnIssueCancel" style="width:auto;padding:8px 14px">取消</button>
