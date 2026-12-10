@@ -3572,68 +3572,149 @@ $n=0; Get-Process | Where-Object { $_.WorkingSet64 -gt 20MB } | ForEach-Object {
   } catch (e) { return { ok: false, error: e.message }; }
 }
 
-// ===== 故障速查本：本地知识库（现象→原因→解法→触发词）=====
-// 首批预置：今天排查过的典型问题（仅首次无文件时写入，之后完全由用户维护）
+// ===== 现场排查本：储能现场问题知识库（分类 + 现象 + 原因 + 排查步骤 + 触发词）=====
+// 设备分类（用于缩小搜索范围、让排查步骤更聚焦）
+const ISSUE_CATEGORIES = ['电池/BMS', 'PCS/逆变器', 'EMS/监控', '温控/消防', '通信/网络', '并离网/并网', '配电/电气', '软件/平台', '其他'];
+// 首批预置：储能现场典型问题示例（仅首次无文件时写入，之后完全由用户维护）
+// 注意：这些只是示例框架，真实参数和步骤以用户现场记录为准
 const ISSUES_SEED = [
   {
-    title: '检查更新一直显示旧版本 1.1.28',
-    symptom: '软件点检查更新，一直提示 v1.1.28，实际 GitHub 已经是 1.1.33/1.1.34',
-    cause: '三层叠加：① 本地分支叫 master，之前 push origin main 静默失败，12 个提交没推上去；② 客户端 HUB_BRANCH 写死读 master 分支，而当时只推了 main；③ raw.githubusercontent.com 有 CDN 缓存，读到的还是旧 version.json',
-    fix: '两个分支都推：git push origin master:master 和 master:main；remoteVersionGet 改为多源并发读取并取最高版本号；更新 HUB_COMMIT 指向新版',
-    tags: ['更新', '版本', '1.1.28', '检测不到新版', 'CDN', '缓存', '推送', '分支', 'master', 'main', 'git', '没生效']
+    title: '电池簇电压异常 / 单体压差过大',
+    category: '电池/BMS',
+    symptom: 'BMS 告警"单体压差过大"，某簇电压明显偏低或偏高，可能伴随充放电中断',
+    cause: '常见：电芯一致性差、采样线接触不良、均衡功能异常、某个模组故障、温度不均导致容量差异',
+    fix: '—',
+    steps: [
+      '确认告警簇号与单体编号，记录告警时刻的 SOC、电流、温度',
+      '对比该簇与其他簇的总压、单体最高/最低电压，判断是整簇偏低还是个别单体异常',
+      '查看该簇历史电压曲线：是突降（疑似采样/接触问题）还是缓慢偏离（疑似一致性/容量衰减）',
+      '现场测量该单体实际电压，与 BMS 采样值比对，判断是真实压差还是采样误差',
+      '检查采样线束插头、端子有无松动、氧化、进水',
+      '检查均衡功能是否开启、均衡电流是否正常',
+      '若为个别电芯持续偏低且采样无误，安排模组检修或更换'
+    ],
+    tags: ['压差', '单体电压', '簇电压', 'BMS告警', '均衡', '采样线', '电压异常', '一致性']
   },
   {
-    title: '更新日志停在 v1.1.18/旧版本',
-    symptom: '设置→软件更新里看更新日志，只有很旧的版本记录',
-    cause: '① CHANGELOG.md 本地只写到 v1.1.28，后续版本没补记录；② changelogGet 优先读写死的 HUB_COMMIT（旧 commit）的日志，分支最新日志的兜底永远轮不到',
-    fix: '补全 CHANGELOG.md 到最新版；changelogGet 改为多源并发读取，解析每份日志的 ## vX.Y.Z 取最高版本的那份',
-    tags: ['更新日志', 'CHANGELOG', '日志', '旧版本', 'v1.1.18', 'HUB_COMMIT', '缓存']
+    title: 'PCS 不启动 / 开机无响应',
+    category: 'PCS/逆变器',
+    symptom: 'PCS 上电后无输出，面板无显示或报故障码，无法并网/离网启动',
+    cause: '常见：直流侧电压不足或反接、急停未复位、并网条件不满足、通讯故障、功率模块或驱动故障、 fuses 熔断',
+    fix: '—',
+    steps: [
+      '确认急停按钮状态，复位后重试',
+      '检查直流母线电压是否在启动范围内，极性是否正确',
+      '检查交直流侧断路器、熔断器是否合闸/完好',
+      '读取 PCS 故障码与告警日志，按代码查对应处理',
+      '并网模式：确认电网电压/频率在允许范围，相序正确',
+      '检查 PCS 与 EMS/BMS 通讯是否正常，有无通讯中断告警',
+      '若仍无法启动，检查功率模块温度、驱动电源，必要时联系厂家'
+    ],
+    tags: ['PCS', '逆变器', '不启动', '开机无响应', '故障码', '急停', '并网', '母线电压']
   },
   {
-    title: '推了代码但用户端改了没生效',
-    symptom: 'GitHub 上代码是最新的，但用户点检查更新后本地还是旧界面/旧行为',
-    cause: '增量更新清单 filelist.json 只有 49 个文件，漏了 ai-chat.html/ai-chat.js/ai-assistant.js 等 11 个核心代码文件。updater-apply 只下载清单里的 src/ 文件，不在清单里的永远不会被更新',
-    fix: '补全 filelist.json 到 60 个文件（原 49 + 11 个核心代码），用 git hash-object 算 blob sha；package.json 的 build.files 加入 filelist.json 和 CHANGELOG.md；以后改 src/ 新文件必须先确认在清单里',
-    tags: ['增量更新', 'filelist', '没生效', '检查更新', '下载', 'AI助手', '文件清单', 'updated-apply']
+    title: 'SOC 跳变 / 电量显示不准',
+    category: 'EMS/监控',
+    symptom: 'SOC 突然跳变（如 80% 瞬间掉到 30%），或电量长期不准、与实测不符',
+    cause: '常见：BMS 与 EMS 数据不同步、SOC 算法参数失准、通信丢包、电池标定未做、电流传感器零点漂移',
+    fix: '—',
+    steps: [
+      '确认是全部设备还是单个电池簇 SOC 跳变',
+      '对比 BMS 上报 SOC 与 EMS 显示 SOC，判断是否数据不同步',
+      '检查通信链路质量（丢包、延迟、断连记录）',
+      '查看跳变时刻的电流、电压数据是否同步异常',
+      '检查电流传感器零点是否漂移，必要时校准',
+      '若长期不准，安排电池容量标定/满充满放校准 SOC',
+      '记录跳变前后数据供厂家分析算法问题'
+    ],
+    tags: ['SOC', '跳变', '电量不准', 'EMS', '标定', '通信丢包', '电流传感器']
   },
   {
-    title: '模型下拉只显示一个（应有两个）',
-    symptom: '获取模型提示"找到 2 个模型"，但下拉框只显示 deepseek-flash 一个，看不到 deepseek-pro',
-    cause: '用了 HTML 原生 <datalist>，它会根据输入框当前值做前缀过滤——输入框填着 deepseek-flash 时，只显示含这个字符串的选项，其他模型被隐藏',
-    fix: '弃用 datalist，改成自定义下拉：input + 右侧 ▼ 按钮 + .model-menu 列表，fetchedModels 存全部模型，点击展开完整列表不受输入值影响',
-    tags: ['模型', '下拉', 'datalist', 'deepseek', '只显示一个', '获取模型', '过滤']
+    title: '通信中断 / 设备离线',
+    category: '通信/网络',
+    symptom: '监控平台显示某设备离线，数据不刷新，或 intermittently 断连',
+    cause: '常见：网线/接头松动、交换机故障、IP 冲突、协议配置错误、串口参数不匹配、设备死机',
+    fix: '—',
+    steps: [
+      '确认离线是个别设备还是整片设备，判断是否网络主干问题',
+      '检查设备电源与运行指示灯是否正常，必要时重启设备',
+      '检查网线水晶头、交换机端口灯，换端口或换线测试',
+      'ping 设备 IP，确认网络连通性；检查有无 IP 冲突',
+      '核对通信参数（波特率、从站地址、协议、IP/端口）是否与配置一致',
+      '查看设备通信日志有无报错，必要时抓包分析',
+      '记录断连时间规律（定时/随机），判断是否干扰或设备异常'
+    ],
+    tags: ['通信中断', '离线', '断连', '网络', '交换机', 'IP', '协议', '串口', '抓包']
   },
   {
-    title: '测试连接提示"接口返回为空"误报',
-    symptom: 'API 地址、Key、模型名都填对了，点测试连接却报"接口返回为空，请检查模型名是否正确"',
-    cause: 'testConfig 用 max_tokens:10 且要求回复" ok "，推理模型或 deepseek-flash 等内容在 reasoning_content 里，message.content 为空，被误判为失败',
-    fix: '放宽到 max_tokens:64，兼容 reasoning_content/reasoning/finish_reason，只要 API 正常返回 choices 就算连接成功',
-    tags: ['测试连接', '接口返回为空', 'reasoning', 'deepseek-flash', 'API', '误报', 'max_tokens']
+    title: '电池舱温度过高 / 温控告警',
+    category: '温控/消防',
+    symptom: '电池舱温度超限告警，空调/液冷不降温或温差过大',
+    cause: '常见：空调/液冷故障、风道堵塞、传感器故障、环境温度过高、充放电倍率过大发热',
+    fix: '—',
+    steps: [
+      '确认告警温度值与位置（哪个探头、哪层电芯）',
+      '查看历史温度曲线：是缓慢升高还是突升',
+      '检查空调/液冷是否运行，设定温度是否正确',
+      '检查风道/滤网是否堵塞，进出风口是否有遮挡',
+      '现场实测温度，与 BMS 探头读数比对，判断探头是否故障',
+      '检查当前充放电倍率是否过大，必要时降功率运行',
+      '温度持续超限应停机并检查消防联动状态'
+    ],
+    tags: ['温度高', '温控', '空调', '液冷', '过热', '探头', '风道', '消防']
   },
   {
-    title: '托盘右键菜单太乱（40+ 项嵌套）',
-    symptom: '托盘图标右键菜单几十项、4 层嵌套，Live2D 角色子菜单塞了 200 多个模型，找功能很费劲',
-    cause: 'buildTrayMenu 把所有功能都堆进菜单，包括眼动速度/跟随速度/互动养成等低频项，而这些其实在设置页和助手页都有入口',
-    fix: '精简到 13 项，只留高频；低频项移到设置页；200+ 角色菜单改为"选择助手…"打开选择器窗口',
-    tags: ['右键菜单', '托盘', '菜单乱', '太多', '嵌套', '精简']
-  },
-  {
-    title: '工具市场工具装了但双击没反应 / 界面难看',
-    symptom: '老 exe 是旧皮肤白底 MFC 风；或工具打开报"共 0 条"没数据',
-    cause: '① 本机以为 csc 被禁不能编译，实测 dotnet build（net48）可用；② 72 个工具有 UiSkin.cs 但从未调用；③ ReferenceForm 子类的空 MainForm 缺构造函数；④ ComboBox.DataSource 在 Controls.Add 之前绑定失效导致数据被过滤光',
-    fix: '用 dotnet build + net48 编译全部 403 工具；批量注入 Skin 调用；补 MainForm 构造函数；DataSource 改 Items.AddRange；UiSkin v2 加动态颜色监听和亮度兜底',
-    tags: ['工具市场', 'C#', 'WinForms', '皮肤', '深色', '编译', 'dotnet', 'net48', '数据不显示', 'UiSkin', 'DataSource']
+    title: '并离网切换失败',
+    category: '并离网/并网',
+    symptom: '电网断电后离网切换失败，或恢复后并网失败，负载断电',
+    cause: '常见：切换参数配置错误、并网点检测异常、STS/切换开关故障、负载侧反馈异常、保护定值不当',
+    fix: '—',
+    steps: [
+      '确认切换失败的时刻、模式（并转离 / 离转并）与负载情况',
+      '查看事件日志中的切换条件与失败原因码',
+      '核对并网/离网切换参数（电压/频率阈值、延时、同期条件）',
+      '检查并网点电压/频率检测是否正常',
+      '检查 STS/切换开关状态与反馈信号',
+      '检查负载侧有无短路、漏电或冲击负载导致保护动作',
+      '核对保护定值，必要时在安全条件下做模拟切换测试'
+    ],
+    tags: ['并离网', '切换失败', '离网', '并网', 'STS', '同期', '保护定值', '负载']
   }
 ];
+function parseSteps(v) {
+  if (Array.isArray(v)) return v.map(s => String(s).trim()).filter(Boolean);
+  if (!v) return [];
+  return String(v).split(/[\n\r]+/).map(s => s.replace(/^\s*\d+[.、)]\s*/, '').trim()).filter(Boolean);
+}
 function issuesLoad() {
   try {
     const d = JSON.parse(fs.readFileSync(ISSUES_FILE, 'utf-8'));
     issues = Array.isArray(d.issues) ? d.issues : [];
+    // 迁移：清掉旧版「软件 bug 速查本」的预置种子（id=seed* 且无 category），换成储能现场示例；用户自己记的（id=i*）保留
+    const oldSeed = issues.filter(it => /^seed\d+$/.test(it.id) && !it.category).length;
+    if (oldSeed > 0) {
+      issues = issues.filter(it => !/^seed\d+$/.test(it.id) || it.category);
+      const seeds = ISSUES_SEED.map((s, i) => ({
+        id: 'seed' + i, title: s.title, category: s.category || '其他',
+        symptom: s.symptom, cause: s.cause, fix: s.fix || '—',
+        steps: parseSteps(s.steps), tags: s.tags,
+        hits: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+      }));
+      issues = seeds.concat(issues);
+      issuesSave();
+    }
+    // 兼容旧数据：补 category/steps 字段
+    issues.forEach(it => {
+      if (!it.category) it.category = '其他';
+      if (!Array.isArray(it.steps)) it.steps = parseSteps(it.fix && it.fix !== '—' ? it.fix : it.steps);
+    });
   } catch (e) {
     // 首次无文件：写入预置种子
     issues = ISSUES_SEED.map((s, i) => ({
-      id: 'seed' + i, title: s.title, symptom: s.symptom, cause: s.cause, fix: s.fix,
-      tags: s.tags, hits: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+      id: 'seed' + i, title: s.title, category: s.category || '其他',
+      symptom: s.symptom, cause: s.cause, fix: s.fix || '—',
+      steps: parseSteps(s.steps), tags: s.tags,
+      hits: 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
     }));
     issuesSave();
   }
@@ -3647,9 +3728,11 @@ function issueAdd(data) {
   const item = {
     id: 'i' + Date.now() + Math.floor(Math.random() * 1000),
     title: String(data.title || '').trim(),
+    category: String(data.category || '其他').trim(),
     symptom: String(data.symptom || '').trim(),
     cause: String(data.cause || '').trim(),
-    fix: String(data.fix || '').trim(),
+    fix: String(data.fix || '—').trim(),
+    steps: parseSteps(data.steps),
     tags: Array.isArray(data.tags) ? data.tags.map(t => String(t).trim()).filter(Boolean) : String(data.tags || '').split(/[,，、\s]+/).filter(Boolean),
     hits: 0,
     createdAt: now,
@@ -3664,9 +3747,10 @@ function issueUpdate(id, patch) {
   issuesLoad();
   const it = issues.find(x => x.id === id);
   if (!it) return { ok: false, msg: '没找到这条记录' };
-  for (const k of ['title', 'symptom', 'cause', 'fix']) {
+  for (const k of ['title', 'category', 'symptom', 'cause', 'fix']) {
     if (patch[k] != null) it[k] = String(patch[k]).trim();
   }
+  if (patch.steps != null) it.steps = parseSteps(patch.steps);
   if (patch.tags != null) it.tags = Array.isArray(patch.tags) ? patch.tags.map(String) : String(patch.tags).split(/[,，、\s]+/).filter(Boolean);
   it.updatedAt = new Date().toISOString();
   issuesSave();
@@ -3684,41 +3768,54 @@ function issueList() {
   issuesLoad();
   return { ok: true, issues: issues.slice(), total: issues.length };
 }
-// 搜索：对 标题/触发词/现象/原因/解法 做关键词匹配 + 简单相关度打分
-function issueSearch(query) {
+// 搜索：对 标题/分类/触发词/现象/原因/排查步骤 做关键词匹配 + 相关度打分
+// 返回 category/steps 供 AI 生成排查步骤；category 命中权重高（缩小范围）
+function issueSearch(query, category) {
   issuesLoad();
   const q = String(query || '').trim().toLowerCase();
-  if (!q) return { ok: true, issues: issues.slice(0, 20), total: issues.length, msg: '显示最近 20 条' };
+  const cat = String(category || '').trim();
+  let pool = issues;
+  if (cat && cat !== '全部' && ISSUE_CATEGORIES.includes(cat)) {
+    pool = issues.filter(it => it.category === cat);
+  }
+  if (!q) return { ok: true, issues: pool.slice(0, 20), total: pool.length, msg: '显示最近 20 条' };
   const terms = q.split(/[\s,，、]+/).filter(Boolean);
-  const scored = issues.map(it => {
+  const scored = pool.map(it => {
     const hay = {
       title: it.title.toLowerCase(),
-      tags: it.tags.join(' ').toLowerCase(),
+      category: (it.category || '').toLowerCase(),
+      tags: (it.tags || []).join(' ').toLowerCase(),
       symptom: it.symptom.toLowerCase(),
       cause: it.cause.toLowerCase(),
-      fix: it.fix.toLowerCase()
+      steps: (it.steps || []).join(' ').toLowerCase()
     };
     let score = 0;
     for (const t of terms) {
       if (hay.title.includes(t)) score += 5;
+      if (hay.category.includes(t)) score += 5;
       if (hay.tags.includes(t)) score += 4;
       if (hay.symptom.includes(t)) score += 3;
       if (hay.cause.includes(t)) score += 2;
-      if (hay.fix.includes(t)) score += 1;
+      if (hay.steps.includes(t)) score += 1;
     }
     return { it, score };
   }).filter(x => x.score > 0).sort((a, b) => b.score - a.score);
   const hits = scored.map(x => x.it).slice(0, 10);
-  // 命中次数+1（记录被查到多少次，便于知道哪些问题高频）
   if (hits.length) { hits.forEach(h => { h.hits = (h.hits || 0) + 1; }); issuesSave(); }
   return { ok: true, issues: hits, total: hits.length, msg: hits.length ? `找到 ${hits.length} 条相关记录` : '没找到相关记录' };
 }
-
-// ===== AI 工具实现：速查本 =====
-function aiRecordIssue(title, symptom, cause, fix, tags) {
-  return issueAdd({ title, symptom, cause, fix, tags });
+function issueCategories() {
+  issuesLoad();
+  const counts = {};
+  issues.forEach(it => { counts[it.category || '其他'] = (counts[it.category || '其他'] || 0) + 1; });
+  return { ok: true, categories: ISSUE_CATEGORIES, counts };
 }
-function aiSearchIssues(query) { return issueSearch(query); }
+
+// ===== AI 工具实现：现场排查本 =====
+function aiRecordIssue(title, symptom, cause, steps, tags, category) {
+  return issueAdd({ title, symptom, cause, steps, tags, category });
+}
+function aiSearchIssues(query, category) { return issueSearch(query, category); }
 function aiListIssues() { return issueList(); }
 
 // ===== 桌面系统能力实现 =====
@@ -4208,9 +4305,10 @@ function aiExecTool(action, arg) {
     if (action === 'pickcolor') return aiPickColor();
     if (action === 'pomodoro') return aiPomodoro(arg, arguments[2]);
     if (action === 'currency') return aiConvertCurrency(arg, arguments[2], arguments[3]);
-    if (action === 'issuerecord') return aiRecordIssue(arg, arguments[2], arguments[3], arguments[4], arguments[5]);
-    if (action === 'issuesearch') return aiSearchIssues(arg);
+    if (action === 'issuerecord') return aiRecordIssue(arg, arguments[2], arguments[3], arguments[4], arguments[5], arguments[6]);
+    if (action === 'issuesearch') return aiSearchIssues(arg, arguments[2]);
     if (action === 'issuelist') return aiListIssues();
+    if (action === 'issuecategories') return issueCategories();
     if (action === 'issueadd') return issueAdd(arg);
     if (action === 'issueupdate') return issueUpdate(arg, arguments[2]);
     if (action === 'issuedelete') return issueDelete(arg);
@@ -4231,7 +4329,8 @@ const ai = createAssistant({
 ipcMain.handle('ai-chat', (e, text) => ai.chat(text));
 // ===== 故障速查本 IPC（面板用）=====
 ipcMain.handle('issue-list', () => issueList());
-ipcMain.handle('issue-search', (e, q) => issueSearch(q));
+ipcMain.handle('issue-search', (e, q, cat) => issueSearch(q, cat));
+ipcMain.handle('issue-categories', () => issueCategories());
 ipcMain.handle('issue-add', (e, data) => issueAdd(data));
 ipcMain.handle('issue-update', (e, id, patch) => issueUpdate(id, patch));
 ipcMain.handle('issue-delete', (e, id) => issueDelete(id));
