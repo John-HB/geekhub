@@ -500,7 +500,7 @@ const TOOLS = [
           steps: { type: 'string', description: '排查步骤：一步一步怎么查，每行一步（这是最重要的字段）' },
           tags: { type: 'string', description: '触发词/关键词，逗号分隔，用于下次搜索命中。如"压差,单体电压,BMS告警,均衡"' }
         },
-        required: ['title', 'symptom', 'steps']
+        required: ['title']
       }
     }
   },
@@ -735,8 +735,20 @@ function createAssistant(ctx) {
           choice = resp.choices && resp.choices[0];
         }
         if (aborted) return;
-        // 统一流式输出最终答案，保留逐字显示体验
-        await streamAnswer();
+        // 若模型已给出正文，直接分块输出（避免二次请求）；否则流式生成
+        const text = choice && choice.message && choice.message.content;
+        if (text && text.trim()) {
+          history.push({ role: 'assistant', content: text });
+          if (history.length > MAX_HISTORY) history.splice(0, history.length - MAX_HISTORY);
+          const chunkSize = 8;
+          for (let i = 0; i < text.length && !aborted; i += chunkSize) {
+            onDelta(text.slice(i, i + chunkSize));
+            await new Promise(r => setTimeout(r, 10));
+          }
+          if (!aborted) onDone(text);
+        } else {
+          await streamAnswer();
+        }
       })
       .catch((e) => { history.length = historyStart; onError(e instanceof Error ? e : new Error(String(e))); });
 
@@ -778,7 +790,7 @@ function createAssistant(ctx) {
   * 命中后不要立刻甩出全部步骤。先按记录里的现象，用 1-2 个关键问题向用户确认具体情况（例如"是充电还是放电时出现的？""告警的是哪个簇/哪台设备？""有没有故障码？"），确认后再给出该记录的 steps 排查步骤，并按现场情况裁剪调整
   * 若有多个候选记录，列出候选让用户选，或追问关键差异点
   * 没命中时明确说"排查本里没有这个记录"，给出基于常识的建议，并提示用户解决后可以把步骤记进去
-  * 用户说"记一下这个问题/记录现场问题"时用 record_issue 存，分类会自动判断不用填，steps 按一行一步记录
+  * 用户说"记一下这个问题/记录现场问题/加到排查本/存进排查本/把这段加到排查本"等，必须用 record_issue 工具存，你有权限写入本地排查本——绝不要说"没有操作排查本的权限"或"缺少上下文没法加"！分类自动判断不用填；用户没给标题就自己从内容概括一个；steps 按一行一步记录；用户没说全的字段就根据上下文合理补全，先存下来再告诉用户存了什么
   * 用户问"有哪些记录/覆盖哪些设备"用 list_issues 或 issue_categories
 【重要】用户要求打开 GeekHub 的任何功能（包括待办事项、助手系统里的小页面、右键菜单里的功能、设置页等），都要调用 open_tool 尝试，不要回答"我打不开""我没有这个工具""你得手动点"——你确实有 open_tool 能打开这些！即使不确定名字，也要试着调用一次。${memText}
 ${cfg.systemPrompt || ''}`;
