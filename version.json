@@ -1,6 +1,6 @@
 {
-  "version": "1.1.44",
+  "version": "1.1.45",
   "name": "GeekHub",
-  "notes": "AI助手界面布局重排：气泡宽度统一、间距放大、字体加大、顶栏输入区更舒展",
+  "notes": "修复助手查电脑状态误报无权限：强化工具描述和system prompt",
   "commit": ""
 }
