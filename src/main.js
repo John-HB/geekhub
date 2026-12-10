@@ -3686,6 +3686,27 @@ function parseSteps(v) {
   if (!v) return [];
   return String(v).split(/[\n\r]+/).map(s => s.replace(/^\s*\d+[.、)]\s*/, '').trim()).filter(Boolean);
 }
+// 自动分类：根据标题/现象/步骤里的关键词推断设备分类，不用用户手动选
+function autoCategory(title, symptom, steps, cause) {
+  const text = [title, symptom, Array.isArray(steps) ? steps.join(' ') : steps, cause].join(' ').toLowerCase();
+  const rules = [
+    ['电池/BMS', ['电池','bms','电芯','单体','簇','soc','soh','压差','均衡','电压','容量','充电','放电','采样线','模组','温度探头','绝缘']],
+    ['PCS/逆变器', ['pcs','逆变器','变流器','母线','igbt','功率模块','并网逆变','离网逆变','直流侧','交流侧','风冷pcs']],
+    ['EMS/监控', ['ems','监控','后台','平台','数据不刷新','报表','能量管理','调度','遥测','遥信','histogram']],
+    ['温控/消防', ['温控','空调','液冷','消防','灭火','烟感','温感','过热','风道','冷板','加热']],
+    ['通信/网络', ['通信','通讯','网络','离线','断连','交换机','网线','ip','串口','modbus','tcp','can','4g','路由','协议','丢包']],
+    ['并离网/并网', ['并离网','并网','离网','切换','sts','同期','孤岛','防孤岛','微网']],
+    ['配电/电气', ['配电','断路器','开关','熔断器','接地','漏电','短路','电缆','接线','端子','变压器']],
+    ['软件/平台', ['软件','系统','app','升级','版本','配置','参数','日志','死机','重启','界面']],
+  ];
+  let best = '其他', bestScore = 0;
+  for (const [cat, kws] of rules) {
+    let score = 0;
+    for (const kw of kws) if (text.includes(kw)) score++;
+    if (score > bestScore) { bestScore = score; best = cat; }
+  }
+  return best;
+}
 function issuesLoad() {
   try {
     const d = JSON.parse(fs.readFileSync(ISSUES_FILE, 'utf-8'));
@@ -3725,14 +3746,18 @@ function issuesSave() {
 function issueAdd(data) {
   issuesLoad();
   const now = new Date().toISOString();
+  const symptom = String(data.symptom || '').trim();
+  const cause = String(data.cause || '').trim();
+  const steps = parseSteps(data.steps);
   const item = {
     id: 'i' + Date.now() + Math.floor(Math.random() * 1000),
     title: String(data.title || '').trim(),
-    category: String(data.category || '其他').trim(),
-    symptom: String(data.symptom || '').trim(),
-    cause: String(data.cause || '').trim(),
+    // 自动分类：面板和对话都不用手选，统一按关键词推断
+    category: autoCategory(data.title, symptom, steps, cause),
+    symptom,
+    cause,
     fix: String(data.fix || '—').trim(),
-    steps: parseSteps(data.steps),
+    steps,
     tags: Array.isArray(data.tags) ? data.tags.map(t => String(t).trim()).filter(Boolean) : String(data.tags || '').split(/[,，、\s]+/).filter(Boolean),
     hits: 0,
     createdAt: now,
@@ -4338,15 +4363,45 @@ ipcMain.handle('issue-delete', (e, id) => issueDelete(id));
 ipcMain.handle('ai-chat-stream', (e, text) => {
   return new Promise((resolve) => {
     const wc = e.sender;
-    let aborted = false;
-    const stream = ai.chatStream(
-      { model: aiConfig.model, messages: [{ role: 'user', content: String(text) }], temperature: 0.7 },
-      (delta) => { if (!aborted) wc.send('ai-stream-delta', delta); },
-      (full) => { if (!aborted) { wc.send('ai-stream-done', full); resolve({ ok: true, answer: full }); } },
-      (err) => { if (!aborted) { wc.send('ai-stream-error', err.message); resolve({ ok: false, error: err.message }); } }
-    );
-    // 支持停止
-    ipcMain.once('ai-stream-stop', () => { aborted = true; stream.abort(); resolve({ ok: false, error: '已停止' }); });
+    let aborted = false, stream = null, settled = false;
+    // 兜底：无论任何原因，30 秒内必须结束，绝不把渲染层永久卡在 busy
+    const guard = setTimeout(() => {
+      if (settled) return;
+      settled = true; aborted = true;
+      try { if (stream && stream.abort) stream.abort(); } catch (_) {}
+      try { wc.send('ai-stream-done', fullSoFar || '（响应超时，请重试）'); } catch (_) {}
+      resolve({ ok: false, error: '响应超时' });
+    }, 30000);
+    let fullSoFar = '';
+    const done = (payload, kind) => {
+      if (settled) return;
+      settled = true; clearTimeout(guard);
+      try { wc.send(kind, payload); } catch (_) {}
+      resolve({ ok: kind !== 'ai-stream-error', answer: payload });
+    };
+    // 配置缺失：立即报错，不挂起
+    if (!aiConfig || !aiConfig.apiKey || !aiConfig.model) {
+      done('未配置 AI 接口。请点右上角「⚙️ 设置」填写 API 地址和 Key。', 'ai-stream-error');
+      return;
+    }
+    try {
+      stream = ai.chatStream(
+        { model: aiConfig.model, messages: [{ role: 'user', content: String(text) }], temperature: 0.7 },
+        (delta) => { if (!aborted) { fullSoFar += delta; wc.send('ai-stream-delta', delta); } },
+        (full) => { if (!aborted) done(full || fullSoFar, 'ai-stream-done'); },
+        (err) => { if (!aborted) done('😵 ' + (err.message || err), 'ai-stream-error'); }
+      );
+    } catch (e) {
+      done('😵 ' + (e.message || '启动失败'), 'ai-stream-error');
+      return;
+    }
+    // 支持停止：必须补发 done 事件，否则渲染层 busy 永远不解除（曾导致卡死）
+    ipcMain.once('ai-stream-stop', () => {
+      if (settled) return;
+      aborted = true;
+      try { if (stream && stream.abort) stream.abort(); } catch (_) {}
+      done(fullSoFar || '（已停止）', 'ai-stream-done');
+    });
   });
 });
 ipcMain.handle('ai-config', () => aiConfig);
