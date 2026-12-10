@@ -538,9 +538,42 @@ const TOOLS = [
 ];
 
 function createAssistant(ctx) {
-  // ctx: { getConfig, saveConfig, getMemory, setMemory, deleteMemory, getStatus, execTool, onAction }
-  const history = [];  // {role, content, tool_calls?} 会话历史（不持久化，重启清空）
-  const MAX_HISTORY = 40;
+  // ctx: { getConfig, saveConfig, getMemory, setMemory, deleteMemory, getStatus, execTool, onAction,
+  //        loadHistory?, saveHistory?, loadSessions?, saveSessions? }
+  // 从磁盘恢复历史（重启不丢）
+  const history = [];  // {role, content, tool_calls?} 当前会话历史
+  let MAX_HISTORY = (ctx.getConfig && ctx.getConfig().historyLimit) || 400;
+  // 恢复会话：sessions + 当前会话历史
+  const sessions = new Map(); // id -> { name, history: [], ts }
+  let activeSessionId = null;
+  try {
+    const ss = ctx.loadSessions && ctx.loadSessions();
+    if (ss && Array.isArray(ss.sessions)) {
+      for (const s of ss.sessions) {
+        if (s && s.id) sessions.set(s.id, { name: s.name || '新会话', history: Array.isArray(s.history) ? s.history : [], ts: s.ts || Date.now() });
+      }
+      activeSessionId = ss.activeId && sessions.has(ss.activeId) ? ss.activeId : null;
+    }
+    const h = ctx.loadHistory && ctx.loadHistory();
+    if (Array.isArray(h) && h.length) history.push(...h);
+  } catch (e) {}
+  function persistHistory() {
+    try {
+      if (ctx.saveHistory) ctx.saveHistory(history.slice(-MAX_HISTORY));
+      // 同时把当前对话同步回会话（函数声明提升，syncSession 可用）
+      if (typeof syncSession === 'function' && activeSessionId && sessions.has(activeSessionId)) {
+        sessions.get(activeSessionId).history = history.slice(-MAX_HISTORY);
+      }
+    } catch (e) {}
+  }
+  function persistSessions() {
+    try {
+      if (ctx.saveSessions) ctx.saveSessions({
+        sessions: [...sessions.entries()].map(([id, s]) => ({ id, name: s.name, history: s.history.slice(-MAX_HISTORY), ts: s.ts })),
+        activeId: activeSessionId
+      });
+    } catch (e) {}
+  }
 
   // 解析并规范化 baseUrl，返回 { protocol, hostname, port, pathname, search, isHttps }
   function parseBaseUrl(raw) {
@@ -661,6 +694,7 @@ function createAssistant(ctx) {
     const historyStart = history.length;
     history.push({ role: 'user', content: String(userText) });
     if (history.length > MAX_HISTORY) history.splice(0, history.length - MAX_HISTORY);
+    persistHistory();
     // 完整 messages：system + 历史（和 chat() 一致，工具/人设/排查本逻辑才生效）
     const messages = [{ role: 'system', content: buildSystemPrompt() }, ...history];
     let aborted = false, activeReq = null;
@@ -712,6 +746,7 @@ function createAssistant(ctx) {
           res.on('end', () => {
             if (full) history.push({ role: 'assistant', content: full });
             if (history.length > MAX_HISTORY) history.splice(0, history.length - MAX_HISTORY);
+            persistHistory();
             onDone(full); resolve();
           });
           res.on('error', (e) => { onError(new Error(friendlyError(e))); resolve(); });
@@ -740,6 +775,7 @@ function createAssistant(ctx) {
         if (text && text.trim()) {
           history.push({ role: 'assistant', content: text });
           if (history.length > MAX_HISTORY) history.splice(0, history.length - MAX_HISTORY);
+          persistHistory();
           const chunkSize = 8;
           for (let i = 0; i < text.length && !aborted; i += chunkSize) {
             onDelta(text.slice(i, i + chunkSize));
@@ -868,6 +904,7 @@ ${cfg.systemPrompt || ''}`;
     const histStart = history.length;
     history.push({ role: 'user', content: String(userText) });
     if (history.length > MAX_HISTORY) history.splice(0, history.length - MAX_HISTORY);
+    persistHistory();
 
     // messages 在 history 基础上构建，工具调用的中间消息不写回 history（保持 history 只含 user/assistant 纯文本）
     const messages = [{ role: 'system', content: buildSystemPrompt() }, ...history];
@@ -891,20 +928,40 @@ ${cfg.systemPrompt || ''}`;
       const answer = (choice && choice.message && choice.message.content) || '（嗯…我一时不知道说什么）';
       history.push({ role: 'assistant', content: answer });
       if (history.length > MAX_HISTORY) history.splice(0, history.length - MAX_HISTORY);
+      persistHistory();
       return { ok: true, answer, usage: resp.usage };
     } catch (e) {
       // 出错时把本轮新增的记录全部回滚，避免污染历史
       history.length = histStart;
+      persistHistory();
       return { ok: false, error: e.message };
     }
   }
 
-  function clearHistory() { history.length = 0; }
+  // 把主 history 同步回当前会话并落盘
+  function syncSession() {
+    if (activeSessionId && sessions.has(activeSessionId)) {
+      sessions.get(activeSessionId).history = history.slice(-MAX_HISTORY);
+      sessions.get(activeSessionId).ts = Date.now();
+    }
+    persistHistory(); persistSessions();
+  }
+  function setHistoryLimit(n) {
+    const v = Number(n);
+    if (v > 0 && v !== MAX_HISTORY) {
+      MAX_HISTORY = v;
+      if (history.length > MAX_HISTORY) history.splice(0, history.length - MAX_HISTORY);
+      persistHistory();
+    }
+  }
+  function clearHistory() {
+    history.length = 0;
+    if (activeSessionId && sessions.has(activeSessionId)) sessions.get(activeSessionId).history = [];
+    persistHistory(); persistSessions();
+  }
   function getHistory() { return history.slice(); }
 
-  // 会话管理：支持多个命名会话，切换/删除/重命名/列出
-  const sessions = new Map(); // id -> { name, history: [], ts }
-  let activeSessionId = null;
+  // 会话管理：支持多个命名会话，切换/删除/重命名/列出（已在上方初始化，支持持久化）
   function ensureSession() {
     if (activeSessionId && sessions.has(activeSessionId)) return;
     const id = 's' + Date.now();
@@ -912,23 +969,32 @@ ${cfg.systemPrompt || ''}`;
     activeSessionId = id;
   }
   function listSessions() {
-    ensureSession();
+    syncSession();  // 先把当前对话存进会话，再列
     return [...sessions.entries()].map(([id, s]) => ({ id, name: s.name, count: s.history.length, ts: s.ts }));
   }
   function switchSession(id) {
     if (!sessions.has(id)) return { ok: false, error: '会话不存在' };
+    syncSession();  // 存当前会话
     activeSessionId = id;
-    return { ok: true, history: sessions.get(id).history.slice() };
+    history.length = 0;
+    history.push(...sessions.get(id).history);  // 载入目标会话
+    persistHistory(); persistSessions();
+    return { ok: true, history: history.slice() };
   }
   function renameSession(id, name) {
     if (!sessions.has(id)) return { ok: false, error: '会话不存在' };
     sessions.get(id).name = String(name || '新会话').slice(0, 30);
+    persistSessions();
     return { ok: true };
   }
   function deleteSession(id) {
     if (!sessions.has(id)) return { ok: false, error: '会话不存在' };
     sessions.delete(id);
-    if (activeSessionId === id) { activeSessionId = null; ensureSession(); }
+    if (activeSessionId === id) {
+      activeSessionId = null; ensureSession();
+      history.length = 0;
+    }
+    persistHistory(); persistSessions();
     return { ok: true };
   }
   function currentSession() { return activeSessionId; }
@@ -977,7 +1043,7 @@ ${cfg.systemPrompt || ''}`;
     }
   }
 
-  return { chat, chatStream, clearHistory, getHistory, testConfig, listModels, TOOLS,
+  return { chat, chatStream, clearHistory, getHistory, setHistoryLimit, testConfig, listModels, TOOLS,
     listSessions, switchSession, renameSession, deleteSession, currentSession };
 }
 
