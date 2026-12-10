@@ -324,31 +324,52 @@
 
   // ===== 故障速查本面板 =====
   let editingIssueId = null;
+  let issueCategoriesList = [];
   function escHtml(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  async function loadIssueCategories() {
+    try {
+      const r = await window.api.issueCategories();
+      issueCategoriesList = r.categories || [];
+      const sel = $('#issueCategory');
+      const cur = sel.value;
+      sel.innerHTML = '<option value="">全部分类</option>' + issueCategoriesList.map(c => {
+        const n = (r.counts && r.counts[c]) || 0;
+        return `<option value="${escHtml(c)}">${escHtml(c)}${n ? ' (' + n + ')' : ''}</option>`;
+      }).join('');
+      sel.value = cur;
+    } catch (e) {}
+  }
   function renderIssueCards(list) {
     const box = $('#issueList');
-    if (!list || !list.length) { box.innerHTML = '<div class="issue-empty">没有记录。点「＋ 新增」或跟助手说「记一个问题」。</div>'; return; }
-    box.innerHTML = list.map(it => `
+    if (!list || !list.length) { box.innerHTML = '<div class="issue-empty">没有记录。点「＋ 新增」或跟助手说「记一下这个问题」。</div>'; return; }
+    box.innerHTML = list.map(it => {
+      const steps = it.steps || [];
+      return `
       <div class="issue-card" data-id="${escHtml(it.id)}">
         <div class="ic-top">
+          <span class="ic-cat">${escHtml(it.category || '其他')}</span>
           <span class="ic-title">${escHtml(it.title)}</span>
           <span class="ic-hits">查到 ${it.hits || 0} 次</span>
         </div>
         <div class="ic-body">
           ${it.symptom ? `<div><b>现象：</b>${escHtml(it.symptom)}</div>` : ''}
           ${it.cause ? `<div><b>原因：</b>${escHtml(it.cause)}</div>` : ''}
-          ${it.fix ? `<div><b>解法：</b>${escHtml(it.fix)}</div>` : ''}
+          ${steps.length ? `<div class="ic-steps"><b>排查步骤：</b><ol>${steps.map(s => `<li>${escHtml(s)}</li>`).join('')}</ol></div>` : ''}
         </div>
         ${it.tags && it.tags.length ? `<div class="ic-tags">触发词：${it.tags.map(escHtml).join(' · ')}</div>` : ''}
-      </div>`).join('');
+      </div>`;
+    }).join('');
     box.querySelectorAll('.issue-card').forEach(card => {
       card.onclick = () => openIssueForm(card.dataset.id);
     });
   }
   async function refreshIssues(q) {
     try {
-      const r = q ? await window.api.issueSearch(q) : await window.api.issueList();
-      renderIssueCards(r.issues || []);
+      const cat = $('#issueCategory').value.trim();
+      const r = q ? await window.api.issueSearch(q, cat) : await window.api.issueList();
+      let list = r.issues || [];
+      if (!q && cat && cat !== '全部') list = list.filter(x => x.category === cat);
+      renderIssueCards(list);
     } catch (e) { $('#issueList').innerHTML = '<div class="issue-empty">读取失败：' + escHtml(e.message) + '</div>'; }
   }
   function openIssueForm(id) {
@@ -356,20 +377,19 @@
     const form = $('#issueForm');
     form.classList.add('show');
     if (id) {
-      // 从当前列表找数据填入
-      const r = $('#issueList').querySelector(`[data-id="${id}"]`);
-      // 重新取完整数据（卡片里字段全，直接用 DOM 文本不可靠，走 API）
       window.api.issueList().then(res => {
         const it = (res.issues || []).find(x => x.id === id);
         if (!it) return;
         $('#ifTitle').value = it.title || '';
+        $('#ifCategory').value = it.category || '其他';
         $('#ifSymptom').value = it.symptom || '';
         $('#ifCause').value = it.cause || '';
-        $('#ifFix').value = it.fix || '';
+        $('#ifSteps').value = (it.steps || []).join('\n');
         $('#ifTags').value = (it.tags || []).join(', ');
       });
     } else {
-      $('#ifTitle').value = ''; $('#ifSymptom').value = ''; $('#ifCause').value = ''; $('#ifFix').value = ''; $('#ifTags').value = '';
+      $('#ifTitle').value = ''; $('#ifCategory').value = issueCategoriesList[0] || '电池/BMS';
+      $('#ifSymptom').value = ''; $('#ifCause').value = ''; $('#ifSteps').value = ''; $('#ifTags').value = '';
     }
     $('#ifTitle').focus();
   }
@@ -377,29 +397,35 @@
   $('#btnIssues').onclick = () => {
     $('#issuesPanel').classList.add('show');
     $('#issueQuery').value = '';
+    $('#issueCategory').value = '';
     closeIssueForm();
+    loadIssueCategories();
     refreshIssues();
   };
   $('#btnIssueClose').onclick = () => $('#issuesPanel').classList.remove('show');
   $('#btnIssueSearch').onclick = () => refreshIssues($('#issueQuery').value.trim());
   $('#issueQuery').onkeydown = (e) => { if (e.key === 'Enter') refreshIssues($('#issueQuery').value.trim()); };
+  $('#issueCategory').onchange = () => refreshIssues($('#issueQuery').value.trim());
   $('#btnIssueNew').onclick = () => openIssueForm(null);
   $('#btnIssueCancel').onclick = closeIssueForm;
   $('#btnIssueSave').onclick = async () => {
     const data = {
       title: $('#ifTitle').value.trim(),
+      category: $('#ifCategory').value.trim(),
       symptom: $('#ifSymptom').value.trim(),
       cause: $('#ifCause').value.trim(),
-      fix: $('#ifFix').value.trim(),
+      steps: $('#ifSteps').value.trim(),
       tags: $('#ifTags').value.trim()
     };
     if (!data.title) { alert('请填标题'); return; }
+    if (!data.steps) { alert('请填排查步骤（这是最重要的）'); return; }
     try {
       const r = editingIssueId
         ? await window.api.issueUpdate(editingIssueId, data)
         : await window.api.issueAdd(data);
       if (!r.ok) { alert(r.msg || '保存失败'); return; }
       closeIssueForm();
+      loadIssueCategories();
       refreshIssues();
     } catch (e) { alert('保存失败：' + e.message); }
   };
