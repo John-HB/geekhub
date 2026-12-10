@@ -20,7 +20,8 @@ contextBridge.exposeInMainWorld('api', {
   onStreamError: (cb) => ipcRenderer.on('ai-stream-error', (e, d) => cb(d)),
   onReminder: (cb) => ipcRenderer.on('ai-reminder-fired', (e, d) => cb(d)),
   issueList: () => ipcRenderer.invoke('issue-list'),
-  issueSearch: (q) => ipcRenderer.invoke('issue-search', q),
+  issueSearch: (q, cat) => ipcRenderer.invoke('issue-search', q, cat),
+  issueCategories: () => ipcRenderer.invoke('issue-categories'),
   issueAdd: (data) => ipcRenderer.invoke('issue-add', data),
   issueUpdate: (id, patch) => ipcRenderer.invoke('issue-update', id, patch),
   issueDelete: (id) => ipcRenderer.invoke('issue-delete', id)
