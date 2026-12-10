@@ -246,18 +246,63 @@
   };
 
   // ===== 设置面板 =====
-  async function openSettings() {
-    let cfg = {};
-    try { cfg = (await window.api.aiConfig()) || {}; } catch (e) {}
+  async function fillConfigForm(cfg) {
     $('#cfgUrl').value = cfg.baseUrl || '';
     $('#cfgKey').value = cfg.apiKey || '';
     $('#cfgModel').value = cfg.model || '';
     $('#cfgPrompt').value = cfg.systemPrompt || '';
+    $('#cfgContextSize').value = String(cfg.contextSize || 8192);
+  }
+  async function loadConfigPresets(selectName) {
+    try {
+      const r = await window.api.aiConfigsList();
+      const sel = $('#cfgPreset');
+      sel.innerHTML = '<option value="">（当前临时配置）</option>' + (r.configs || []).map(c =>
+        `<option value="${escHtml(c.name)}">${escHtml(c.name)} · ${escHtml(c.model || '?')}</option>`).join('');
+      if (selectName) sel.value = selectName;
+    } catch (e) {}
+  }
+  async function openSettings() {
+    let cfg = {};
+    try { cfg = (await window.api.aiConfig()) || {}; } catch (e) {}
+    await fillConfigForm(cfg);
+    await loadConfigPresets();
     $('#testResult').textContent = '';
     settings.classList.add('show');
   }
   $('#btnSettings').onclick = openSettings;
   $('#btnCancel').onclick = () => settings.classList.remove('show');
+  // 历史配置：切换 / 保存为 / 删除
+  $('#btnCfgLoad').onclick = async () => {
+    const name = $('#cfgPreset').value;
+    if (!name) { $('#testResult').textContent = '请先选择一套已保存的配置'; return; }
+    const r = await window.api.aiConfigLoad(name);
+    if (!r.ok) { $('#testResult').textContent = '❌ ' + r.msg; return; }
+    await fillConfigForm(r.config);
+    $('#testResult').textContent = '✅ 已切换到：' + name;
+    updateStatus();
+  };
+  $('#btnCfgSave').onclick = async () => {
+    // 先把当前表单存为现行配置，再保存为命名方案
+    await window.api.aiConfigSet({
+      baseUrl: $('#cfgUrl').value.trim(), apiKey: $('#cfgKey').value.trim(),
+      model: $('#cfgModel').value.trim(), systemPrompt: $('#cfgPrompt').value.trim(),
+      contextSize: Number($('#cfgContextSize').value) || 8192
+    });
+    const name = prompt('给这套配置起个名字（如：DeepSeek日常 / 通义长文）：');
+    if (!name) return;
+    const r = await window.api.aiConfigSave(name);
+    $('#testResult').textContent = r.ok ? ('✅ ' + r.msg) : ('❌ ' + (r.msg || '保存失败'));
+    await loadConfigPresets(name);
+  };
+  $('#btnCfgDel').onclick = async () => {
+    const name = $('#cfgPreset').value;
+    if (!name) { $('#testResult').textContent = '请先选择要删除的配置'; return; }
+    if (!confirm('确定删除配置「' + name + '」？')) return;
+    const r = await window.api.aiConfigDelete(name);
+    $('#testResult').textContent = r.ok ? ('✅ ' + r.msg) : ('❌ ' + (r.msg || '删除失败'));
+    await loadConfigPresets();
+  };
   document.querySelectorAll('.presets button').forEach(b => b.onclick = () => {
     $('#cfgUrl').value = b.dataset.url;
     $('#cfgModel').value = b.dataset.model;
@@ -267,7 +312,8 @@
       baseUrl: $('#cfgUrl').value.trim(),
       apiKey: $('#cfgKey').value.trim(),
       model: $('#cfgModel').value.trim(),
-      systemPrompt: $('#cfgPrompt').value.trim()
+      systemPrompt: $('#cfgPrompt').value.trim(),
+      contextSize: Number($('#cfgContextSize').value) || 8192
     };
     await window.api.aiConfigSet(cfg);
     settings.classList.remove('show');
@@ -325,7 +371,8 @@
   $('#btnTest').onclick = async () => {
     const cfg = {
       baseUrl: $('#cfgUrl').value.trim(), apiKey: $('#cfgKey').value.trim(),
-      model: $('#cfgModel').value.trim(), systemPrompt: $('#cfgPrompt').value.trim()
+      model: $('#cfgModel').value.trim(), systemPrompt: $('#cfgPrompt').value.trim(),
+      contextSize: Number($('#cfgContextSize').value) || 8192
     };
     await window.api.aiConfigSet(cfg);
     $('#testResult').textContent = '测试中…';
