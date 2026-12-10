@@ -1,6 +1,6 @@
 {
-  "version": "1.1.46",
+  "version": "1.1.47",
   "name": "GeekHub",
-  "notes": "修复流式对话没接工具：chatStream补上system+43工具+工具调用循环，所有工具真正生效",
+  "notes": "修复回复串台覆盖旧消息+context二次请求丢失+排查本写入权限prompt",
   "commit": ""
 }
