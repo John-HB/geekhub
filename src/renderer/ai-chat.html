@@ -88,6 +88,8 @@
   .model-menu .mi:hover,.model-menu .mi.active{background:var(--accent-soft);color:var(--accent)}
   .model-menu .empty{padding:8px 10px;font-size:11px;color:var(--muted)}
   .model-fetch{padding:0 12px;height:32px;white-space:nowrap;border:1px solid var(--border);background:var(--bg);border-radius:6px;cursor:pointer;font-size:12px;color:var(--accent)}
+  .cfg-presets{display:flex;gap:6px;align-items:center;margin-bottom:8px}
+  .cfg-presets button{width:auto;padding:6px 10px;font-size:11px;white-space:nowrap}
   .test-result{font-size:12px;margin-top:10px;min-height:16px}
   /* 故障速查本面板 */
   #issuesPanel .panel{max-height:88vh;overflow-y:auto;width:min(820px,94vw)}
@@ -162,6 +164,13 @@
 <div class="overlay" id="settings">
   <div class="panel">
     <h2>AI 助手设置</h2>
+    <label>配置方案（保存多套，随时切换）</label>
+    <div class="cfg-presets">
+      <select id="cfgPreset" style="flex:1"><option value="">（当前临时配置）</option></select>
+      <button type="button" class="btn-ghost" id="btnCfgLoad">切换</button>
+      <button type="button" class="btn-ghost" id="btnCfgSave">保存为…</button>
+      <button type="button" class="btn-ghost" id="btnCfgDel">删除</button>
+    </div>
     <label>API 地址（OpenAI 兼容格式，填到 /v1 为止）</label>
     <input id="cfgUrl" placeholder="https://api.deepseek.com/v1">
     <div class="presets">
@@ -181,6 +190,16 @@
       </div>
       <button type="button" id="btnModels" class="model-fetch">⇩ 获取模型</button>
     </div>
+    <label>上下文大小（单次回复最大 token 数，越大回复越长、越费额度）</label>
+    <select id="cfgContextSize" style="width:100%">
+      <option value="2048">2048 — 简短回复，省额度</option>
+      <option value="4096">4096 — 短对话</option>
+      <option value="8192" selected>8192 — 默认，均衡</option>
+      <option value="16384">16384 — 较长回复</option>
+      <option value="32768">32768 — 长回复</option>
+      <option value="65536">65536 — 超长（部分模型支持）</option>
+      <option value="128000">128000 — 最大（需模型支持）</option>
+    </select>
     <label>自定义人设（可选）</label>
     <textarea id="cfgPrompt" placeholder="例如：你说话像个小猫咪，喜欢用喵~结尾"></textarea>
     <div class="test-result" id="testResult"></div>
