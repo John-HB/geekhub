@@ -195,7 +195,7 @@
       </div>
       <button type="button" id="btnModels" class="model-fetch">⇩ 获取模型</button>
     </div>
-    <label>上下文大小（单次回复最大 token 数，越大回复越长、越费额度）</label>
+    <label>单次回复长度（max_tokens，越大单次回复越长、越费额度）</label>
     <select id="cfgContextSize" style="width:100%">
       <option value="2048">2048 — 简短回复，省额度</option>
       <option value="4096">4096 — 短对话</option>
@@ -204,6 +204,15 @@
       <option value="32768">32768 — 长回复</option>
       <option value="65536">65536 — 超长（部分模型支持）</option>
       <option value="128000">128000 — 最大（需模型支持）</option>
+    </select>
+    <label>历史记忆轮数（记住多少轮对话，越大越连贯、越费额度；重启不丢）</label>
+    <select id="cfgHistoryLimit" style="width:100%">
+      <option value="100">50 轮 — 省额度</option>
+      <option value="200">100 轮 — 均衡</option>
+      <option value="400" selected>200 轮 — 默认</option>
+      <option value="800">400 轮 — 长记忆</option>
+      <option value="2000">1000 轮 — 超长（1M 上下文模型适用）</option>
+      <option value="10000">5000 轮 — 最大（谨慎，额度消耗大）</option>
     </select>
     <label>自定义人设（可选）</label>
     <textarea id="cfgPrompt" placeholder="例如：你说话像个小猫咪，喜欢用喵~结尾"></textarea>
