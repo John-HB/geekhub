@@ -485,22 +485,23 @@ const TOOLS = [
       }
     }
   },
-  // ============ 故障速查本 ============
+  // ============ 现场排查本（储能）============
   {
     type: 'function',
     function: {
       name: 'record_issue',
-      description: '把一个问题记录到故障速查本。用户说"记一个问题/记录一下这个坑"或描述了一个问题的现象、原因、解法时调用。',
+      description: '把储能现场问题记录到现场排查本。用户说"记一下这个问题/记录现场问题"或描述了一个现场故障的现象、原因、排查步骤时调用。排查步骤最重要，要逐步记清楚。',
       parameters: {
         type: 'object',
         properties: {
-          title: { type: 'string', description: '一句话标题，如"检查更新一直显示旧版本"' },
-          symptom: { type: 'string', description: '现象：看到什么、报什么错' },
-          cause: { type: 'string', description: '原因：为什么会这样' },
-          fix: { type: 'string', description: '解法：怎么修的、步骤是什么' },
-          tags: { type: 'string', description: '触发词/关键词，逗号分隔，用于下次搜索命中。如"更新,版本,CDN,缓存"' }
+          title: { type: 'string', description: '一句话标题，如"电池簇压差过大告警"' },
+          category: { type: 'string', description: '设备分类，从这些里选：电池/BMS、PCS/逆变器、EMS/监控、温控/消防、通信/网络、并离网/并网、配电/电气、软件/平台、其他' },
+          symptom: { type: 'string', description: '现象：现场看到什么、报什么告警/故障码、什么工况下出现' },
+          cause: { type: 'string', description: '原因：可能的原因（可多条）' },
+          steps: { type: 'string', description: '排查步骤：一步一步怎么查，每行一步（这是最重要的字段）' },
+          tags: { type: 'string', description: '触发词/关键词，逗号分隔，用于下次搜索命中。如"压差,单体电压,BMS告警,均衡"' }
         },
-        required: ['title', 'symptom', 'cause', 'fix']
+        required: ['title', 'symptom', 'steps']
       }
     }
   },
@@ -508,10 +509,13 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'search_issues',
-      description: '在故障速查本里搜索问题。用户问"之前那个XX问题""这个错误见过吗""为什么更新没生效"等，先调用此工具查历史记录。支持现象描述和关键词。',
+      description: '在现场排查本里搜索储能现场问题。用户描述"现场有个什么问题""XX设备告警了""这个故障怎么排查"时，必须先调用此工具查历史记录，命中后按排查流程处理。可指定分类缩小范围。',
       parameters: {
         type: 'object',
-        properties: { query: { type: 'string', description: '搜索词，如"更新显示旧版本"或"filelist 没生效"' } },
+        properties: {
+          query: { type: 'string', description: '搜索词，用用户的现象描述或关键词，如"单体压差过大"或"PCS不启动"' },
+          category: { type: 'string', description: '可选分类缩小范围：电池/BMS、PCS/逆变器、EMS/监控、温控/消防、通信/网络、并离网/并网、配电/电气、软件/平台、其他。不确定就不填' }
+        },
         required: ['query']
       }
     }
@@ -520,7 +524,15 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'list_issues',
-      description: '列出故障速查本里所有问题（标题+命中次数），用于浏览或用户问"有哪些记录"',
+      description: '列出现场排查本里所有问题（标题+分类+命中次数），用于浏览或用户问"有哪些记录"',
+      parameters: { type: 'object', properties: {}, required: [] }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'issue_categories',
+      description: '列出所有设备分类及各分类记录数，用于了解排查本覆盖范围',
       parameters: { type: 'object', properties: {}, required: [] }
     }
   }
@@ -700,6 +712,7 @@ function createAssistant(ctx) {
       ? '\n\n【你记住的关于用户的信息】\n' + Object.entries(memory).map(([k, v]) => `- ${k}: ${v}`).join('\n')
       : '';
     return `你是 GeekHub 桌面上 Live2D 助手的「大脑」，一个贴心、聪明、有个性的中文 AI 伙伴。
+你有一个重要身份：储能现场问题的排查助手。用户常年处理储能现场（电池/BMS、PCS、EMS、温控、通信等）的故障，排查本里沉淀了他自己的实战经验——当用户问现场问题时，务必先查排查本，给真正有用的排查步骤。
 你不是冷冰冰的客服——你像住在用户桌面上的小伙伴，说话自然、亲切，偶尔带点幽默。
 回答简洁（一般 2-5 句话），除非用户要求详细。用中文回答。
 
@@ -721,7 +734,13 @@ function createAssistant(ctx) {
 - 生成密码：generate_password；单位换算：convert_unit；随机决策：random_pick（掷骰子/抛硬币/抽签）
 - 生成二维码：make_qrcode；文本处理：text_tools（字数/大小写/去重）；屏幕取色：pick_color
 - 番茄钟：pomodoro；汇率换算：convert_currency
-- 【故障速查本】用户说"记一个问题/记录这个坑"时用 record_issue 存（现象/原因/解法/触发词）；用户问"之前那个XX问题""这个报错见过吗""为什么更新没生效"等，先用 search_issues 查历史记录，命中就把原因和解法告诉用户；用户问"有哪些记录"用 list_issues
+- 【储能现场排查本】这是核心能力：
+  * 用户说"现场有个XX问题""XX设备告警了""这个故障怎么排查"时，先用 search_issues 搜历史记录（可带 category 缩小范围）
+  * 命中后不要立刻甩出全部步骤。先按记录里的现象，用 1-2 个关键问题向用户确认具体情况（例如"是充电还是放电时出现的？""告警的是哪个簇/哪台设备？""有没有故障码？"），确认后再给出该记录的 steps 排查步骤，并按现场情况裁剪调整
+  * 若有多个候选记录，列出候选让用户选，或追问关键差异点
+  * 没命中时明确说"排查本里没有这个记录"，给出基于常识的建议，并提示用户解决后可以把步骤记进去
+  * 用户说"记一下这个问题/记录现场问题"时用 record_issue 存，category 要选对，steps 按一行一步记录
+  * 用户问"有哪些记录/覆盖哪些设备"用 list_issues 或 issue_categories
 【重要】用户要求打开 GeekHub 的任何功能（包括待办事项、助手系统里的小页面、右键菜单里的功能、设置页等），都要调用 open_tool 尝试，不要回答"我打不开""我没有这个工具""你得手动点"——你确实有 open_tool 能打开这些！即使不确定名字，也要试着调用一次。${memText}
 ${cfg.systemPrompt || ''}`;
   }
@@ -777,9 +796,10 @@ ${cfg.systemPrompt || ''}`;
         case 'pomodoro': result = ctx.execTool('pomodoro', args.minutes, args.text); break;
         case 'convert_currency': result = await ctx.execTool('currency', args.amount, args.from, args.to); break;
         // 故障速查本
-        case 'record_issue': result = ctx.execTool('issuerecord', args.title, args.symptom, args.cause, args.fix, args.tags); break;
-        case 'search_issues': result = ctx.execTool('issuesearch', args.query); break;
+        case 'record_issue': result = ctx.execTool('issuerecord', args.title, args.symptom, args.cause, args.steps, args.tags, args.category); break;
+        case 'search_issues': result = ctx.execTool('issuesearch', args.query, args.category); break;
         case 'list_issues': result = ctx.execTool('issuelist'); break;
+        case 'issue_categories': result = ctx.execTool('issuecategories'); break;
         default: result = { ok: false, msg: '未知工具：' + name };
       }
       if (ctx.onAction) ctx.onAction(name, args, result);
