@@ -252,6 +252,7 @@
     $('#cfgModel').value = cfg.model || '';
     $('#cfgPrompt').value = cfg.systemPrompt || '';
     $('#cfgContextSize').value = String(cfg.contextSize || 8192);
+    $('#cfgHistoryLimit').value = String(cfg.historyLimit || 400);
   }
   async function loadConfigPresets(selectName) {
     try {
@@ -287,7 +288,8 @@
     await window.api.aiConfigSet({
       baseUrl: $('#cfgUrl').value.trim(), apiKey: $('#cfgKey').value.trim(),
       model: $('#cfgModel').value.trim(), systemPrompt: $('#cfgPrompt').value.trim(),
-      contextSize: Number($('#cfgContextSize').value) || 8192
+      contextSize: Number($('#cfgContextSize').value) || 8192,
+      historyLimit: Number($('#cfgHistoryLimit').value) || 400
     });
     const name = prompt('给这套配置起个名字（如：DeepSeek日常 / 通义长文）：');
     if (!name) return;
@@ -313,7 +315,8 @@
       apiKey: $('#cfgKey').value.trim(),
       model: $('#cfgModel').value.trim(),
       systemPrompt: $('#cfgPrompt').value.trim(),
-      contextSize: Number($('#cfgContextSize').value) || 8192
+      contextSize: Number($('#cfgContextSize').value) || 8192,
+      historyLimit: Number($('#cfgHistoryLimit').value) || 400
     };
     await window.api.aiConfigSet(cfg);
     settings.classList.remove('show');
@@ -372,7 +375,8 @@
     const cfg = {
       baseUrl: $('#cfgUrl').value.trim(), apiKey: $('#cfgKey').value.trim(),
       model: $('#cfgModel').value.trim(), systemPrompt: $('#cfgPrompt').value.trim(),
-      contextSize: Number($('#cfgContextSize').value) || 8192
+      contextSize: Number($('#cfgContextSize').value) || 8192,
+      historyLimit: Number($('#cfgHistoryLimit').value) || 400
     };
     await window.api.aiConfigSet(cfg);
     $('#testResult').textContent = '测试中…';
