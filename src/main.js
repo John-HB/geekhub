@@ -3510,7 +3510,7 @@ ipcMain.handle('mdview-open', () => { openMdWindow(); return { ok: true }; });
 function openAiWindow() {
   if (aiWindow && !aiWindow.isDestroyed()) { aiWindow.show(); aiWindow.focus(); return; }
   aiWindow = new BrowserWindow({
-    width: 760, height: 640, title: 'AI 助手', backgroundColor: '#f5f7fa',
+    width: 880, height: 660, minWidth: 640, title: 'AI 助手', backgroundColor: '#f5f7fa',
     webPreferences: { preload: path.join(__dirname, 'ai-preload.js'), contextIsolation: true, nodeIntegration: false }
   });
   aiWindow.loadFile(path.join(RES, 'ai-chat.html'));

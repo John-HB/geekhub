@@ -1,6 +1,6 @@
 {
-  "version": "1.1.50",
+  "version": "1.2.0",
   "name": "GeekHub",
-  "notes": "AI助手上下文显示与压缩+皮肤切换+箭头修复",
+  "notes": "AI顶栏布局重构+设置页美化",
   "commit": ""
 }

@@ -512,6 +512,14 @@
     } catch (e) { alert('保存失败：' + e.message); }
   };
 
+  // ===== “更多”下拉菜单 =====
+  if ($('#btnMore') && $('#moreMenu')) {
+    $('#btnMore').onclick = (e) => { e.stopPropagation(); $('#moreMenu').classList.toggle('open'); };
+    document.addEventListener('click', (e) => {
+      if (!$('#moreMenu').contains(e.target) && e.target !== $('#btnMore')) $('#moreMenu').classList.remove('open');
+    });
+  }
+
   // ===== 皮肤切换 =====
   const SKINS = { 'light-blue': '浅色浅蓝', 'deep-blue': '深海蓝', 'purple': '紫渐变', 'warm': '暖米色' };
   function applySkin(name) {

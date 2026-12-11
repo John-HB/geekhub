@@ -33,8 +33,8 @@
     --bubble-ai:#fffdf9;--danger:#d05555
   }
   *{box-sizing:border-box}
-  html,body{margin:0;height:100%;font-family:"Microsoft YaHei UI","Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
-  .wrap{display:flex;height:100%}
+  html,body{margin:0;height:100%;overflow-x:hidden;font-family:"Microsoft YaHei UI","Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
+  .wrap{display:flex;height:100%;min-width:0}
   /* 会话侧栏 */
   .sessions{width:0;flex-shrink:0;background:var(--card2);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden;transition:width .2s}
   .sessions.open{width:200px}
@@ -51,15 +51,22 @@
   .s-item .del:hover{color:var(--danger)}
   /* 主区 */
   .main{flex:1;display:flex;flex-direction:column;min-width:0}
-  .bar{height:56px;background:var(--card);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;padding:0 20px;flex-shrink:0}
-  .bar h1{font-size:15px;margin:0;font-weight:600;letter-spacing:.3px}
-  .bar .status{font-size:11px;color:var(--muted);padding:3px 9px;background:var(--bg);border-radius:12px}
+  .bar{height:54px;background:var(--card);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px;padding:0 14px;flex-shrink:0;overflow:visible;white-space:nowrap}
+  .bar h1{font-size:15px;margin:0 2px 0 0;font-weight:600;letter-spacing:.3px;flex-shrink:0;white-space:nowrap}
+  .bar .status{font-size:11px;color:var(--muted);padding:3px 9px;background:var(--bg);border-radius:12px;flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis;max-width:130px;white-space:nowrap}
   .bar .ctx{font-size:11px;color:var(--accent);padding:3px 9px;background:var(--accent-soft);border-radius:12px;cursor:pointer;white-space:nowrap}
   .bar .ctx:hover{background:var(--accent);color:#fff}
   .bar .ctx.hot{color:#d97706;background:rgba(217,119,6,.12)}
   .bar .spacer{flex:1}
-  .bar button{border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:8px;padding:7px 13px;font-size:12px;cursor:pointer;white-space:nowrap;transition:all .15s}
+  .bar button{border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:8px;padding:6px 11px;font-size:12px;cursor:pointer;white-space:nowrap;flex-shrink:0;transition:all .15s}
   .bar button:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+  .bar button.icon{padding:6px 10px;min-width:34px}
+  /* “更多”下拉 */
+  .more-wrap{position:relative;flex-shrink:0}
+  .more-menu{display:none;position:absolute;right:0;top:36px;z-index:30;background:var(--card);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.16);padding:6px;min-width:130px}
+  .more-menu.open{display:block}
+  .more-menu button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:9px 11px;border-radius:6px;font-size:12px;color:var(--text)}
+  .more-menu button:hover{background:var(--accent-soft);color:var(--accent)}
   .msgs{flex:1;overflow-y:auto;padding:28px 32px;display:flex;flex-direction:column;gap:22px}
   .msg{display:flex;gap:12px;max-width:86%;min-width:min(320px,60%);align-items:flex-start}
   .msg.me{max-width:80%;min-width:min(260px,45%)}
@@ -96,25 +103,32 @@
   .inputbar button.stop{background:var(--danger);box-shadow:0 3px 12px rgba(255,92,92,.35)}
   .hint{font-size:11px;color:var(--muted);text-align:center;padding:2px 0 12px}
   /* 设置/记忆面板 */
-  .overlay{display:none;position:absolute;inset:44px 0 0;background:rgba(0,0,0,.45);z-index:20;align-items:center;justify-content:center}
+  .overlay{display:none;position:absolute;inset:0;background:rgba(15,30,55,.42);backdrop-filter:blur(3px);z-index:20;align-items:center;justify-content:center;padding:20px}
   .overlay.show{display:flex}
-  .panel{background:var(--card);border-radius:14px;padding:26px 28px;width:min(480px,92vw);max-height:82vh;overflow-y:auto;box-shadow:0 16px 56px rgba(0,0,0,.35)}
-  .panel h2{margin:0 0 16px;font-size:17px}
-  .panel label{display:block;font-size:12px;color:var(--muted);margin:12px 0 5px}
-  .panel input,.panel textarea{width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;outline:none;background:var(--bg);color:var(--text)}
-  .panel input:focus,.panel textarea:focus{border-color:var(--accent)}
-  .panel textarea{min-height:60px;resize:vertical}
-  .panel .row{display:flex;gap:8px;margin-top:16px}
-  .panel .row button{flex:1;padding:9px;border:0;border-radius:6px;cursor:pointer;font-size:13px}
-  .btn-primary{background:var(--accent-grad);color:#fff}
+  .panel{background:var(--card);border-radius:16px;padding:0;width:min(560px,94vw);max-height:88vh;display:flex;flex-direction:column;box-shadow:0 20px 70px rgba(10,25,50,.3);overflow:hidden;border:1px solid var(--border)}
+  .panel h2{margin:0;font-size:17px;padding:20px 26px;background:var(--accent-grad);color:#fff;letter-spacing:.5px;flex-shrink:0}
+  /* 表单滚动区 */
+  .panel > label,.panel > input,.panel > select,.panel > textarea,.panel > div,.panel > p{margin-left:26px;margin-right:26px}
+  .panel::before{content:"";display:none}
+  .panel{overflow-y:auto}
+  .panel label{display:block;font-size:12px;font-weight:600;color:var(--text);margin-top:16px;margin-bottom:6px;letter-spacing:.2px}
+  .panel input,.panel textarea,.panel select{width:calc(100% - 52px);margin-left:26px;margin-right:26px;padding:10px 12px;border:1px solid var(--border);border-radius:9px;font-family:inherit;font-size:13px;outline:none;background:var(--bg);color:var(--text);transition:border-color .15s,box-shadow .15s}
+  .panel input:focus,.panel textarea:focus,.panel select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+  .panel textarea{min-height:64px;resize:vertical}
+  .panel .row{display:flex;gap:10px;margin:20px 26px 24px;padding-top:16px;border-top:1px solid var(--border);flex-shrink:0}
+  .panel .row button{flex:1;padding:10px;border-radius:9px;cursor:pointer;font-size:13px;font-weight:600;transition:all .15s}
+  .btn-primary{background:var(--accent-grad);color:#fff;border:0}
+  .btn-primary:hover{filter:brightness(1.08)}
   .btn-ghost{background:var(--bg);color:var(--text);border:1px solid var(--border)}
+  .btn-ghost:hover{border-color:var(--accent);color:var(--accent)}
   .presets{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
   .presets button{font-size:11px;padding:4px 9px;border:1px solid var(--border);background:var(--bg);border-radius:14px;cursor:pointer;color:var(--muted)}
   .presets button:hover{border-color:var(--accent);color:var(--accent)}
   /* 模型名输入 + 自定义下拉（不受输入框当前值过滤，完整显示全部模型） */
   .model-row{display:flex;gap:6px;align-items:flex-start}
   .model-box{position:relative;flex:1;min-width:0}
-  .model-box input{width:100%;padding-right:30px}
+  .model-box input{width:100%;margin-left:0;margin-right:0;padding-right:30px}
+  .model-row{margin-left:26px;margin-right:26px}
   .model-drop{position:absolute;right:4px;top:4px;width:24px;height:24px;line-height:20px;border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:11px;border-radius:4px}
   .model-drop:hover{background:var(--accent-soft);color:var(--accent)}
   .model-menu{display:none;position:absolute;left:0;right:0;top:calc(100% + 4px);max-height:220px;overflow-y:auto;background:var(--card);border:1px solid var(--border);border-radius:8px;z-index:30;box-shadow:0 8px 24px rgba(0,0,0,.35)}
@@ -124,6 +138,9 @@
   .model-menu .empty{padding:8px 10px;font-size:11px;color:var(--muted)}
   .model-fetch{padding:0 12px;height:32px;white-space:nowrap;border:1px solid var(--border);background:var(--bg);border-radius:6px;cursor:pointer;font-size:12px;color:var(--accent)}
   .cfg-presets{display:flex;gap:6px;align-items:center;margin-bottom:8px}
+  .cfg-presets select{width:auto;flex:1;min-width:0;margin-left:0;margin-right:0}
+  .presets,.test-result{margin-left:26px;margin-right:26px}
+  .panel .tip{margin-left:26px;margin-right:26px;color:var(--muted);font-size:11px;line-height:1.6}
   .cfg-presets button{width:auto;padding:6px 10px;font-size:11px;white-space:nowrap}
   .test-result{font-size:12px;margin-top:10px;min-height:16px}
   /* 故障速查本面板 */
@@ -175,17 +192,22 @@
 
   <div class="main">
     <div class="bar">
-      <button id="btnToggleSession" title="会话列表">☰</button>
-      <h1>🤖 AI 助手</h1>
+      <button id="btnToggleSession" class="icon" title="会话列表">☰</button>
+      <h1>AI 助手</h1>
       <span class="status" id="status">未配置</span>
       <span class="ctx" id="ctxStat" title="当前上下文用量，点此查看/压缩">上下文 —</span>
       <span class="spacer"></span>
-      <button id="btnSkin" title="切换界面皮肤">🎨</button>
-      <button id="btnIssues" title="储能现场排查本">📖 排查本</button>
-      <button id="btnMemory">🧠 记忆</button>
-      <button id="btnExport">💾 导出</button>
-      <button id="btnClear">清空对话</button>
+      <button id="btnSkin" class="icon" title="切换界面皮肤">🎨</button>
+      <button id="btnMemory" title="记忆">🧠 记忆</button>
       <button id="btnSettings">⚙️ 设置</button>
+      <div class="more-wrap">
+        <button id="btnMore" class="icon" title="更多">⋯</button>
+        <div class="more-menu" id="moreMenu">
+          <button id="btnIssues">📖 排查本</button>
+          <button id="btnExport">💾 导出对话</button>
+          <button id="btnClear">🗑 清空对话</button>
+        </div>
+      </div>
     </div>
     <div class="msgs" id="msgs"></div>
     <div class="quickbar" id="quickbar"></div>
