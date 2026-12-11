@@ -12,6 +12,16 @@ const { createGame, defaultState: defaultGameState } = require('./game');
 const { createAssistant } = require('./ai-assistant');
 const { execFileSync } = require('child_process');
 
+// Electron 40 已知无害噪音：窗口 destroy() 进行中往 webContents 发送时，内部会打印
+// "Render frame was disposed"，此时 isDestroyed()/mainFrame 仍有延迟窗口抓不住。
+// 这不是应用错误（功能不受影响），过滤掉避免刷屏；其它 error 照常输出。
+const _origConsoleError = console.error.bind(console);
+console.error = (...args) => {
+  const s = typeof args[0] === 'string' ? args[0] : '';
+  if (s.includes('Render frame was disposed') || s.includes('Error sending from webFrameMain')) return;
+  _origConsoleError(...args);
+};
+
 let mainWindow = null;
 let ballWindow = null;
 let tray = null;
@@ -369,13 +379,13 @@ function startSysMonitor() {
   sysSnapshot();
   _sysTimer = setInterval(() => {
     const snap = sysSnapshot();
-    // 助手联动：系统压力高时通知渲染层
-    if (ballWindow && !ballWindow.isDestroyed()) {
-      ballWindow.webContents.send('sys-state', snap);
+    // 助手联动：系统压力高时通知渲染层（双检 webContents，窗口关闭瞬间有竞态）
+    if (ballWindow && !ballWindow.isDestroyed() && ballWindow.webContents && !ballWindow.webContents.isDestroyed()) {
+      try { ballWindow.webContents.send('sys-state', snap); } catch (e) {}
     }
     // 监控窗口
-    if (monitorWindow && !monitorWindow.isDestroyed() && monitorWindow.isVisible()) {
-      monitorWindow.webContents.send('sys-update', { snap, history: _sysHistory });
+    if (monitorWindow && !monitorWindow.isDestroyed() && monitorWindow.webContents && !monitorWindow.webContents.isDestroyed() && monitorWindow.isVisible()) {
+      try { monitorWindow.webContents.send('sys-update', { snap, history: _sysHistory }); } catch (e) {}
     }
   }, 3000);
 }
@@ -1268,12 +1278,15 @@ let _hubCatalog = null, _hubCatalogTs = 0;
 async function hubCatalog() {
   if (_hubCatalog && Date.now() - _hubCatalogTs < 1800000) return _hubCatalog;
   const enc = encodeURI('models-catalog.json');
+  const rawUrl = `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/` + enc;
   let buf = null;
   for (const u of [
-    `https://raw.githubusercontent.com/${HUB_OWNER}/${HUB_REPO}/${HUB_BRANCH}/` + enc,
+    rawUrl,
+    `https://cdn.gh-proxy.com/` + rawUrl + '?t=' + Date.now(),
+    `https://gh-proxy.com/` + rawUrl + '?t=' + Date.now(),
     `https://cdn.jsdelivr.net/gh/${HUB_OWNER}/${HUB_REPO}@${HUB_BRANCH}/` + enc
   ]) {
-    try { buf = await httpsGet(u, 60000); if (buf) break; } catch (e) {}
+    try { buf = await httpsGet(u, 30000); if (buf) break; } catch (e) {}
   }
   if (!buf) {
     // 兜底：API 单文件
@@ -1300,7 +1313,9 @@ async function hubTree() {
   ]) {
     try {
       const j = JSON.parse((await httpsGet(u, 30000)).toString('utf-8'));
-      if (j.files) {
+      // 注意：filelist.json 只含 src 等增量文件，不含 models/ 模型资源。
+      // 只有确实包含 models/ 时才用它，否则继续往下走 API git/trees 兜底
+      if (j.files && Object.keys(j.files).some(k => k.startsWith('models/'))) {
         _hubTree = Object.keys(j.files).map(path => ({ path, type: 'blob', sha: j.files[path].sha }));
         _hubTreeTs = Date.now();
         return _hubTree;
@@ -1325,7 +1340,8 @@ async function downloadHubModel(dirName, alias, progressCb) {
   } catch (e) {}
   // 兜底：git tree
   if (!files) {
-    const blobs = hubTree().filter(t => t.type === 'blob' && t.path.startsWith('models/' + dirName + '/'));
+    const tree = await hubTree();
+    const blobs = tree.filter(t => t.type === 'blob' && t.path.startsWith('models/' + dirName + '/'));
     if (!blobs.length) throw new Error('模型不存在或仓库目录读取失败');
     files = blobs.map(t => ({ rel: t.path.slice(('models/' + dirName + '/').length), sha: t.sha }));
   }
@@ -1737,14 +1753,14 @@ function findModelFile(name) {
 }
 function setLive2dSize(size) {
   live2dSize = size; saveSettings();
-  if (petMode === 'live2d' && ballWindow && !ballWindow.isDestroyed()) { ballWindow.destroy(); ballWindow = null; }
+  if (petMode === 'live2d' && ballWindow && !ballWindow.isDestroyed()) { phys.ready = false; ballWindow.destroy(); ballWindow = null; }
   if (petMode === 'live2d') showBall();
   refreshTray();
 }
 function setLive2dModel(name) {
   noteSwitch();
   live2dModel = name; saveSettings();
-  if (ballWindow && !ballWindow.isDestroyed()) { ballWindow.destroy(); ballWindow = null; }
+  if (ballWindow && !ballWindow.isDestroyed()) { phys.ready = false; ballWindow.destroy(); ballWindow = null; }
   if (petMode === 'live2d') showBall();
   refreshTray();
 }
@@ -1833,7 +1849,12 @@ function createBall() {
       ballWindow.webContents.send('set-pet', p);
     });
   }
-  ballWindow.on('closed', () => { ballWindow = null; });
+  // 窗口销毁时立刻停掉 tick 循环，避免往已 dispose 的 webContents 发送导致刷屏报错
+  ballWindow.webContents.on('destroyed', () => {
+    phys.ready = false;
+    startBallLoop._gen = (startBallLoop._gen || 0) + 1; if (startBallLoop._t) { clearTimeout(startBallLoop._t); startBallLoop._t = null; }
+  });
+  ballWindow.on('closed', () => { ballWindow = null; phys.ready = false; });
 }
 
 // ===== 桌面悬浮抽屉 =====
@@ -2068,6 +2089,9 @@ function showBall(atBottomRight = false) {
   }
   ballWindow.show();
   ballWindow.setAlwaysOnTop(true);
+  // frame 就绪前不发送（phys.ready=false），避免往未就绪 webContents 发送刷屏报错
+  phys.ready = false;
+  ballWindow.webContents.once('did-finish-load', () => { phys.ready = true; });
   startBallLoop();
 }
 function hideBall() { if (ballWindow && !ballWindow.isDestroyed()) ballWindow.hide(); }
@@ -2097,7 +2121,8 @@ const phys = {
   grabDX: 46, grabDY: 46,          // 抓取点在球内的偏移
   dragHist: [],                    // 拖拽速度采样
   lastSent: 0, lastMotion: '',     // 节流动画状态
-  lastCursorSent: 0                // 眼球跟随节流
+  lastCursorSent: 0,               // 眼球跟随节流
+  ready: false                     // 渲染层 frame 是否就绪（未就绪时不发送，避免刷屏报错）
 };
 
 // 合并所有显示器的工作区：允许助手在双屏/多屏之间自由拖动
@@ -2163,12 +2188,12 @@ function ballTick() {
         if (Math.abs(phys.vx) < 25) {
           phys.vx = 0;
           phys.mode = phys.follow ? 'follow' : 'idle';
-          if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('ball-fx', 'squash');
+          try { if (phys.ready && ballWindow && !ballWindow.isDestroyed() && ballWindow.webContents && !ballWindow.webContents.isDestroyed()) ballWindow.webContents.send('ball-fx', 'squash'); } catch (e) {}
         }
       }
     }
     if (bounced && Math.abs(phys.vy) + Math.abs(phys.vx) > 120) {
-      if (ballWindow && !ballWindow.isDestroyed()) ballWindow.webContents.send('ball-fx', 'squash');
+      try { if (phys.ready && ballWindow && !ballWindow.isDestroyed() && ballWindow.webContents && !ballWindow.webContents.isDestroyed()) ballWindow.webContents.send('ball-fx', 'squash'); } catch (e) {}
     }
   } else if (phys.mode === 'follow' && phys.follow) {
     // 跟随：缓动追到光标上方
@@ -2185,12 +2210,17 @@ function ballTick() {
   if (moved) ballWindow.setPosition(Math.round(nx), Math.round(ny));
 
   // 眼球跟随：每个 tick 都发送（30ms ≈ 33fps，保证丝滑）
-  if (ballWindow && !ballWindow.isDestroyed()) {
-    const d = dims();
-    ballWindow.webContents.send('ball-cursor', {
-      dx: cursor.x - (nx + d.w / 2),
-      dy: cursor.y - (ny + d.h / 2)
-    });
+  // 用 mainFrame 判断帧是否真的存活：窗口 destroy() 进行中时 isDestroyed() 仍返回 false，
+  // 但 mainFrame 已是 null，此时发送会触发 Electron 内部 "Render frame was disposed" 刷屏
+  var _bw = (typeof ballWindow !== 'undefined') ? ballWindow : null;
+  if (phys.ready && _bw && !_bw.isDestroyed() && _bw.webContents && !_bw.webContents.isDestroyed() && _bw.webContents.mainFrame) {
+    try {
+      const d = dims();
+      _bw.webContents.send('ball-cursor', {
+        dx: cursor.x - (nx + d.w / 2),
+        dy: cursor.y - (ny + d.h / 2)
+      });
+    } catch (e) {}
   }
   // 节流发送运动状态给渲染层（走路动画 / 方向翻转）
   if (now - phys.lastSent > 110) {
@@ -2200,8 +2230,8 @@ function ballTick() {
       : speed > 260 ? 'run' + (dir ? ':' + dir : '')
       : speed > 40 ? 'walk' + (dir ? ':' + dir : '')
       : 'idle';
-    if (motion !== phys.lastMotion && ballWindow && !ballWindow.isDestroyed()) {
-      ballWindow.webContents.send('ball-motion', motion);
+    if (motion !== phys.lastMotion && phys.ready && ballWindow && !ballWindow.isDestroyed() && ballWindow.webContents && !ballWindow.webContents.isDestroyed()) {
+      try { ballWindow.webContents.send('ball-motion', motion); } catch (e) {}
       phys.lastMotion = motion;
     }
     phys.lastSent = now;
@@ -2210,12 +2240,18 @@ function ballTick() {
 function startBallLoop() {
   if (startBallLoop._t) return;
   phys.lastT = Date.now();
+  // 代际号：窗口销毁重建时递增，旧循环链发现代号变了立即退出，避免多条链并存往已销毁窗口发送
+  const gen = (startBallLoop._gen || 0) + 1;
+  startBallLoop._gen = gen;
   // 自调度循环：拖动时用更高频率（DRAG_TICK），平时 TICK
   const loop = () => {
+    if (startBallLoop._gen !== gen) return;  // 已被新一代循环取代
     try { ballTick(); } catch (e) {}
+    if (startBallLoop._gen !== gen) return;
     startBallLoop._t = setTimeout(loop, phys.dragging ? DRAG_TICK : TICK);
   };
-  startBallLoop._t = setTimeout(loop, TICK);
+  // 延迟启动循环：避开窗口创建/页面加载期的 frame 竞态窗口（否则会刷屏 Render frame disposed）
+  startBallLoop._t = setTimeout(loop, 350);
   // 养成计时：每 5 秒累计在线时长
   if (!startBallLoop._growth) {
     petGrowth.lastTick = Date.now();
@@ -2246,7 +2282,7 @@ function setPetMode(mode) {
   if (petMode === mode) return;
   petMode = mode; saveSettings();
   // 重建助手窗口
-  if (ballWindow && !ballWindow.isDestroyed()) { ballWindow.destroy(); ballWindow = null; }
+  if (ballWindow && !ballWindow.isDestroyed()) { phys.ready = false; ballWindow.destroy(); ballWindow = null; }
   showBall(true);
   refreshTray();
 }
