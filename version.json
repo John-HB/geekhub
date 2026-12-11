@@ -1,6 +1,6 @@
 {
-  "version": "1.2.2",
+  "version": "1.2.3",
   "name": "GeekHub",
-  "notes": "修复模型下载报错hubTree().filter is not a function；catalog加国内镜像；兜底不再被filelist短路",
+  "notes": "修复教鞭文字输入浮层清不掉/失焦卡住：清空、切工具、失焦空值、Esc 都会关闭输入框",
   "commit": ""
 }
