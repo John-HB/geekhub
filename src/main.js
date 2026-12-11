@@ -4446,6 +4446,8 @@ ipcMain.handle('ai-config-delete', (e, name) => {
 ipcMain.handle('ai-test', () => ai.testConfig());
 ipcMain.handle('ai-models', (e, cfg) => ai.listModels(cfg));
 ipcMain.handle('ai-clear', () => { ai.clearHistory(); return { ok: true }; });
+ipcMain.handle('ai-context-stats', () => ai.getContextStats());
+ipcMain.handle('ai-context-compress', (e, keepRecent) => ai.compressHistory(keepRecent));
 ipcMain.handle('ai-memory', () => aiMemory);
 ipcMain.handle('ai-memory-set', (e, k, v) => { aiMemory[k] = v; saveSettings(); return { ok: true }; });
 ipcMain.handle('ai-memory-del', (e, k) => { delete aiMemory[k]; saveSettings(); return { ok: true }; });

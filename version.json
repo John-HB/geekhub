@@ -1,6 +1,6 @@
 {
-  "version": "1.1.49",
+  "version": "1.1.50",
   "name": "GeekHub",
-  "notes": "修复HUB_COMMIT滞后导致更新日志只显示旧版本",
+  "notes": "AI助手上下文显示与压缩+皮肤切换+箭头修复",
   "commit": ""
 }

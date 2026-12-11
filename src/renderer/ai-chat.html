@@ -4,7 +4,34 @@
 <meta charset="UTF-8">
 <title>AI 助手 · 聊天</title>
 <style>
-  :root{--bg:#0f1117;--card:#1d2130;--card2:#181c28;--border:#2a3040;--text:#e6e9f2;--muted:#8b91a7;--accent:#7c5cff;--accent-d:#6a48f0;--accent-grad:linear-gradient(135deg,#7c5cff,#5b8cff);--accent-soft:rgba(124,92,255,.16);--bubble-me:linear-gradient(135deg,#7c5cff,#5b8cff);--bubble-ai:#1d2130;--danger:#ff5c5c}
+  /* 默认：浅色浅蓝（清爽） */
+  :root,body[data-skin="light-blue"]{
+    --bg:#eef4fb;--card:#ffffff;--card2:#f5f9ff;--border:#d6e4f5;--text:#1e3a5f;--muted:#6b8aad;
+    --accent:#2b7cde;--accent-d:#1c6ac4;--accent-grad:linear-gradient(135deg,#3b93ec,#2b7cde);
+    --accent-soft:rgba(43,124,222,.13);--bubble-me:linear-gradient(135deg,#4a9df0,#2b7cde);
+    --bubble-ai:#ffffff;--danger:#e05252
+  }
+  /* 深海蓝（深色） */
+  body[data-skin="deep-blue"]{
+    --bg:#0d1a2b;--card:#152642;--card2:#101d33;--border:#263b5c;--text:#dfeaf7;--muted:#8aa6c7;
+    --accent:#4a9df0;--accent-d:#2b7cde;--accent-grad:linear-gradient(135deg,#4a9df0,#6a5cff);
+    --accent-soft:rgba(74,157,240,.16);--bubble-me:linear-gradient(135deg,#4a9df0,#2b7cde);
+    --bubble-ai:#152642;--danger:#ff6b6b
+  }
+  /* 原紫渐变（深色，怀旧） */
+  body[data-skin="purple"]{
+    --bg:#0f1117;--card:#1d2130;--card2:#181c28;--border:#2a3040;--text:#e6e9f2;--muted:#8b91a7;
+    --accent:#7c5cff;--accent-d:#6a48f0;--accent-grad:linear-gradient(135deg,#7c5cff,#5b8cff);
+    --accent-soft:rgba(124,92,255,.16);--bubble-me:linear-gradient(135deg,#7c5cff,#5b8cff);
+    --bubble-ai:#1d2130;--danger:#ff5c5c
+  }
+  /* 暖米色（浅色护眼） */
+  body[data-skin="warm"]{
+    --bg:#f7f3ec;--card:#fffdf9;--card2:#f2ece2;--border:#e2d8c8;--text:#4a3b2a;--muted:#9a8b76;
+    --accent:#c07a3e;--accent-d:#a86630;--accent-grad:linear-gradient(135deg,#d49157,#c07a3e);
+    --accent-soft:rgba(192,122,62,.13);--bubble-me:linear-gradient(135deg,#d49157,#c07a3e);
+    --bubble-ai:#fffdf9;--danger:#d05555
+  }
   *{box-sizing:border-box}
   html,body{margin:0;height:100%;font-family:"Microsoft YaHei UI","Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
   .wrap{display:flex;height:100%}
@@ -27,6 +54,9 @@
   .bar{height:56px;background:var(--card);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;padding:0 20px;flex-shrink:0}
   .bar h1{font-size:15px;margin:0;font-weight:600;letter-spacing:.3px}
   .bar .status{font-size:11px;color:var(--muted);padding:3px 9px;background:var(--bg);border-radius:12px}
+  .bar .ctx{font-size:11px;color:var(--accent);padding:3px 9px;background:var(--accent-soft);border-radius:12px;cursor:pointer;white-space:nowrap}
+  .bar .ctx:hover{background:var(--accent);color:#fff}
+  .bar .ctx.hot{color:#d97706;background:rgba(217,119,6,.12)}
   .bar .spacer{flex:1}
   .bar button{border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:8px;padding:7px 13px;font-size:12px;cursor:pointer;white-space:nowrap;transition:all .15s}
   .bar button:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
@@ -56,7 +86,7 @@
   .quickbar button:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
   .quickbar .qb-more{flex-shrink:0;border:1px solid var(--border);background:var(--card);color:var(--accent);border-radius:16px;font-size:12px;cursor:pointer;white-space:nowrap;padding:6px 13px;transition:transform .2s}
   .quickbar .qb-more:hover{border-color:var(--accent);background:var(--accent-soft)}
-  .quickbar .qb-more.open{transform:rotate(180deg)}
+  /* 箭头方向由文字（▲/▼）直接表达，不再用 transform 旋转——否则展开时会双重反转 */
   .inputbar{border-top:1px solid var(--border);background:var(--card);padding:16px 24px;display:flex;gap:12px;align-items:flex-end;flex-shrink:0}
   .inputbar textarea{flex:1;min-height:46px;max-height:140px;resize:none;border:1px solid var(--border);border-radius:10px;padding:12px 14px;font-family:inherit;font-size:14px;line-height:1.6;outline:none;background:var(--bg);color:var(--text)}
   .inputbar textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
@@ -148,7 +178,9 @@
       <button id="btnToggleSession" title="会话列表">☰</button>
       <h1>🤖 AI 助手</h1>
       <span class="status" id="status">未配置</span>
+      <span class="ctx" id="ctxStat" title="当前上下文用量，点此查看/压缩">上下文 —</span>
       <span class="spacer"></span>
+      <button id="btnSkin" title="切换界面皮肤">🎨</button>
       <button id="btnIssues" title="储能现场排查本">📖 排查本</button>
       <button id="btnMemory">🧠 记忆</button>
       <button id="btnExport">💾 导出</button>
@@ -214,6 +246,14 @@
       <option value="2000">1000 轮 — 超长（1M 上下文模型适用）</option>
       <option value="10000">5000 轮 — 最大（谨慎，额度消耗大）</option>
     </select>
+    <label>界面皮肤</label>
+    <select id="cfgSkin" style="width:100%">
+      <option value="light-blue">浅色浅蓝（默认）</option>
+      <option value="deep-blue">深海蓝（深色）</option>
+      <option value="purple">紫渐变（深色）</option>
+      <option value="warm">暖米色（护眼）</option>
+    </select>
+    <p class="tip" style="margin:6px 0 0">压缩上下文：点击顶部「上下文」数字可查看用量并压缩。压缩会把旧对话总结成摘要保留，不会忘记之前说过的事。</p>
     <label>自定义人设（可选）</label>
     <textarea id="cfgPrompt" placeholder="例如：你说话像个小猫咪，喜欢用喵~结尾"></textarea>
     <div class="test-result" id="testResult"></div>

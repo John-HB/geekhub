@@ -961,6 +961,89 @@ ${cfg.systemPrompt || ''}`;
   }
   function getHistory() { return history.slice(); }
 
+  // ===== 上下文统计与压缩 =====
+  // 粗略估算 token 数：中文按 1.5 字符/token，英文/数字按 4 字符/token（够用于展示，不精确）
+  function estimateTokens(text) {
+    const s = String(text || '');
+    const chinese = (s.match(/[\u4e00-\u9fa5]/g) || []).length;
+    const other = s.length - chinese;
+    return Math.ceil(chinese / 1.5 + other / 4);
+  }
+  function getContextStats() {
+    let tokens = 0;
+    for (const m of history) {
+      tokens += estimateTokens(typeof m.content === 'string' ? m.content : JSON.stringify(m.content || ''));
+      if (m.tool_calls) tokens += estimateTokens(JSON.stringify(m.tool_calls));
+    }
+    const sysTokens = estimateTokens(buildSystemPrompt());
+    tokens += sysTokens;
+    return {
+      ok: true,
+      messages: history.length,
+      limit: MAX_HISTORY,
+      tokens,
+      systemTokens: sysTokens,
+      hasSummary: !!history.find(m => m.role === 'system' && m._summary),
+      // tokens/maxTokens 用于进度条（默认 64k）
+      maxTokens: Number((ctx.getConfig && ctx.getConfig().contextWindow) || 65536)
+    };
+  }
+
+  // 压缩历史：把较早的对话交给 AI 生成结构化摘要，用一条 system 摘要消息替代旧消息
+  // 保留最近 keepRecent 条原文 + 长期记忆，确保"压缩后仍知道之前说过什么"
+  async function compressHistory(keepRecent = 20) {
+    try {
+      const keep = Math.max(6, Math.min(100, Number(keepRecent) || 20));
+      if (history.length <= keep + 4) return { ok: false, msg: '对话还很短，暂时不需要压缩（' + history.length + ' 条）' };
+      // 已有摘要也一并纳入重新总结，避免二次压缩丢失更早的内容
+      const oldSummary = history.find(m => m.role === 'system' && m._summary);
+      const cut = Math.max(0, history.length - keep);
+      const toCompress = history.slice(0, cut).filter(m => !(m.role === 'system' && m._summary));
+      if (!toCompress.length && !oldSummary) return { ok: false, msg: '没有可压缩的旧对话' };
+
+      const transcript = (oldSummary ? ['【上一次的摘要】\n' + oldSummary.content] : [])
+        .concat(toCompress.map(m => {
+          const role = m.role === 'user' ? '用户' : (m.role === 'assistant' ? '助手' : '工具');
+          const c = typeof m.content === 'string' ? m.content : JSON.stringify(m.content || '');
+          return role + '：' + c.slice(0, 2000);
+        })).join('\n').slice(0, 60000);
+
+      const cfg = ctx.getConfig();
+      const base = parseBaseUrl(cfg.baseUrl);
+      if (!base) return { ok: false, msg: 'API 地址格式不对' };
+      const summaryPrompt = `请把下面的历史对话压缩成一份简洁但信息完整的中文摘要，供后续继续对话时使用。
+必须保留：用户说过的具体事实、偏好、决定、待办、人名地名数字、已解决的问题、当前正在做的事。
+去掉：寒暄、重复、无意义的工具调用细节。
+用要点列表输出，不超过 800 字。只输出摘要本身，不要解释。\n\n${transcript}`;
+      const payload = JSON.stringify({
+        model: cfg.model,
+        messages: [{ role: 'user', content: summaryPrompt }],
+        temperature: 0.2,
+        max_tokens: 1200
+      });
+      const result = await rawRequest({
+        base, method: 'POST', path: buildEndpointPath(base, '/chat/completions'),
+        body: payload, timeoutMs: 90000
+      });
+      const summary = (result.choices && result.choices[0] && result.choices[0].message && result.choices[0].message.content || '').trim();
+      if (!summary) return { ok: false, msg: 'AI 没有返回摘要，压缩取消，原对话未改动' };
+
+      const summaryMsg = { role: 'system', content: '【历史对话摘要】\n' + summary, _summary: true, ts: Date.now() };
+      const before = history.length;
+      const beforeTokens = getContextStats().tokens;
+      history.splice(0, cut, summaryMsg); // 旧对话 → 一条摘要
+      persistHistory();
+      const after = getContextStats();
+      return {
+        ok: true, before, after: history.length,
+        beforeTokens, afterTokens: after.tokens,
+        summary, keptRecent: Math.min(keep, history.length - 1)
+      };
+    } catch (e) {
+      return { ok: false, msg: '压缩失败：' + friendlyError(e) + '（原对话未改动）' };
+    }
+  }
+
   // 会话管理：支持多个命名会话，切换/删除/重命名/列出（已在上方初始化，支持持久化）
   function ensureSession() {
     if (activeSessionId && sessions.has(activeSessionId)) return;
@@ -1044,7 +1127,8 @@ ${cfg.systemPrompt || ''}`;
   }
 
   return { chat, chatStream, clearHistory, getHistory, setHistoryLimit, testConfig, listModels, TOOLS,
-    listSessions, switchSession, renameSession, deleteSession, currentSession };
+    listSessions, switchSession, renameSession, deleteSession, currentSession,
+    getContextStats, compressHistory };
 }
 
 module.exports = { createAssistant, TOOLS };

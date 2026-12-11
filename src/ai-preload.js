@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('api', {
   aiTest: () => ipcRenderer.invoke('ai-test'),
   aiModels: (cfg) => ipcRenderer.invoke('ai-models', cfg),
   aiClear: () => ipcRenderer.invoke('ai-clear'),
+  aiContextStats: () => ipcRenderer.invoke('ai-context-stats'),
+  aiContextCompress: (keep) => ipcRenderer.invoke('ai-context-compress', keep),
   aiMemory: () => ipcRenderer.invoke('ai-memory'),
   aiMemorySet: (k, v) => ipcRenderer.invoke('ai-memory-set', k, v),
   aiMemoryDel: (k) => ipcRenderer.invoke('ai-memory-del', k),

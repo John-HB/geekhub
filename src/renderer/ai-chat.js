@@ -84,6 +84,7 @@
       m.btnRegen.style.display = '';
       if (full) m.btnCopy.style.display = '';
       input.focus();
+      refreshCtxStat();
     };
     // 渲染层看门狗：35 秒无论如何解除 busy，绝不卡死
     const watchdog = setTimeout(() => {
@@ -253,6 +254,7 @@
     $('#cfgPrompt').value = cfg.systemPrompt || '';
     $('#cfgContextSize').value = String(cfg.contextSize || 8192);
     $('#cfgHistoryLimit').value = String(cfg.historyLimit || 400);
+    if ($('#cfgSkin')) $('#cfgSkin').value = cfg.skin || 'light-blue';
   }
   async function loadConfigPresets(selectName) {
     try {
@@ -289,7 +291,8 @@
       baseUrl: $('#cfgUrl').value.trim(), apiKey: $('#cfgKey').value.trim(),
       model: $('#cfgModel').value.trim(), systemPrompt: $('#cfgPrompt').value.trim(),
       contextSize: Number($('#cfgContextSize').value) || 8192,
-      historyLimit: Number($('#cfgHistoryLimit').value) || 400
+      historyLimit: Number($('#cfgHistoryLimit').value) || 400,
+      skin: $('#cfgSkin') ? $('#cfgSkin').value : 'light-blue'
     });
     const name = prompt('给这套配置起个名字（如：DeepSeek日常 / 通义长文）：');
     if (!name) return;
@@ -316,7 +319,8 @@
       model: $('#cfgModel').value.trim(),
       systemPrompt: $('#cfgPrompt').value.trim(),
       contextSize: Number($('#cfgContextSize').value) || 8192,
-      historyLimit: Number($('#cfgHistoryLimit').value) || 400
+      historyLimit: Number($('#cfgHistoryLimit').value) || 400,
+      skin: $('#cfgSkin') ? $('#cfgSkin').value : 'light-blue'
     };
     await window.api.aiConfigSet(cfg);
     settings.classList.remove('show');
@@ -376,7 +380,8 @@
       baseUrl: $('#cfgUrl').value.trim(), apiKey: $('#cfgKey').value.trim(),
       model: $('#cfgModel').value.trim(), systemPrompt: $('#cfgPrompt').value.trim(),
       contextSize: Number($('#cfgContextSize').value) || 8192,
-      historyLimit: Number($('#cfgHistoryLimit').value) || 400
+      historyLimit: Number($('#cfgHistoryLimit').value) || 400,
+      skin: $('#cfgSkin') ? $('#cfgSkin').value : 'light-blue'
     };
     await window.api.aiConfigSet(cfg);
     $('#testResult').textContent = '测试中…';
@@ -507,7 +512,57 @@
     } catch (e) { alert('保存失败：' + e.message); }
   };
 
+  // ===== 皮肤切换 =====
+  const SKINS = { 'light-blue': '浅色浅蓝', 'deep-blue': '深海蓝', 'purple': '紫渐变', 'warm': '暖米色' };
+  function applySkin(name) {
+    const s = SKINS[name] ? name : 'light-blue';
+    document.body.dataset.skin = s;
+    const btn = $('#btnSkin');
+    if (btn) btn.title = '界面皮肤：' + SKINS[s] + '（点击切换）';
+  }
+  if ($('#btnSkin')) $('#btnSkin').onclick = async () => {
+    const keys = Object.keys(SKINS);
+    const cur = document.body.dataset.skin || 'light-blue';
+    const next = keys[(keys.indexOf(cur) + 1) % keys.length];
+    applySkin(next);
+    try {
+      const cfg = await window.api.aiConfig() || {};
+      await window.api.aiConfigSet(Object.assign(cfg, { skin: next }));
+    } catch (e) {}
+  };
+
+  // ===== 上下文用量与压缩 =====
+  async function refreshCtxStat() {
+    const el = $('#ctxStat'); if (!el) return;
+    try {
+      const s = await window.api.aiContextStats();
+      if (!s.ok) { el.textContent = '上下文 —'; return; }
+      const k = Math.round(s.tokens / 1000);
+      el.textContent = `上下文 ${k}k · ${s.messages}条`;
+      el.title = `当前约 ${s.tokens} tokens / ${s.messages} 条消息（上限 ${s.limit} 条）\n点击查看详情并压缩`;
+      el.classList.toggle('hot', s.maxTokens > 0 && s.tokens > s.maxTokens * 0.7);
+    } catch (e) { el.textContent = '上下文 —'; }
+  }
+  if ($('#ctxStat')) $('#ctxStat').onclick = async () => {
+    try {
+      const s = await window.api.aiContextStats();
+      const k = Math.round(s.tokens / 1000), mk = Math.round(s.maxTokens / 1000);
+      const pct = s.maxTokens ? Math.round(s.tokens / s.maxTokens * 100) : 0;
+      const msg = `当前上下文用量\n\n消息：${s.messages} 条（上限 ${s.limit} 条）\n估算：约 ${k}k tokens（模型窗口约 ${mk}k，已用 ${pct}%）\n${s.hasSummary ? '已包含历史摘要（压缩过）' : '尚未压缩过'}\n\n压缩会把较早的对话交给 AI 总结成一份摘要保留，最近 20 条原文不动——不会忘记你之前说过的事。\n\n现在压缩？`;
+      if (!confirm(msg)) return;
+      const r = await window.api.aiContextCompress(20);
+      if (r.ok) {
+        alert(`压缩完成 ✅\n\n${r.before} 条 → ${r.after} 条\n约 ${Math.round(r.beforeTokens/1000)}k → ${Math.round(r.afterTokens/1000)}k tokens\n\n摘要已保留，最近的 ${r.keptRecent} 条对话原样保留。`);
+        refreshCtxStat();
+      } else alert('压缩未完成：' + (r.msg || '未知原因'));
+    } catch (e) { alert('操作失败：' + e.message); }
+  };
+
   // ===== 初始化 =====
+  (async () => {
+    try { const cfg = await window.api.aiConfig() || {}; applySkin(cfg.skin || 'light-blue'); } catch (e) { applySkin('light-blue'); }
+  })();
+  refreshCtxStat();
   updateStatus();
   renderQuick();
   renderSessions();
