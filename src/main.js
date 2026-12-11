@@ -34,6 +34,9 @@ const RES = app.isPackaged
 const PETS_DIR = path.join(RES, 'assets', 'pets');   // 三套主题头像
 const PET_DIR = path.join(RES, 'assets', 'pet');     // 托盘小图标
 const SETTINGS = path.join(app.getPath('userData'), 'settings.json');
+// 用户下载的 Live2D 模型存放目录：放 userData 而不是程序安装目录，
+// 否则覆盖安装 / 重新编译会把 resources/app 整个换掉，下载的模型全丢
+const USER_MODELS_DIR = path.join(app.getPath('userData'), 'live2d');
 const APP_BUILD = 'e4fa010';   // 出厂代码对应的源码 commit（打包基础包时更新）
 const APP_VERSION = '1.0.1';   // 出厂语义版本（显示用）
 let remoteVersion = APP_VERSION;
@@ -176,21 +179,28 @@ function saveSettings() {
 }
 // 列出可用的 Live2D 角色（assets/live2d 下带 model3.json 的目录）
 function live2dModels() {
-  try {
-    const dir = path.join(RES, 'assets', 'live2d');
-    const all = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory() && !e.name.startsWith('.'));
-    const models = all.filter(e => !!findModelFile(e.name)).map(e => e.name).sort();
-    // 兜底：若 findModelFile 因文件名格式差异扫不到，但目录里确实有 model json，仍展示
-    if (!models.length && all.length) {
+  const names = new Set();
+  // 收集内置模型目录 + 用户下载目录（userData/live2d）的全部子目录名
+  const roots = [path.join(RES, 'assets', 'live2d'), USER_MODELS_DIR];
+  for (const root of roots) {
+    try {
+      const all = fs.readdirSync(root, { withFileTypes: true })
+        .filter(e => e.isDirectory() && !e.name.startsWith('.'));
+      // 有 model json 的才算模型
       for (const e of all) {
+        if (findModelFile(e.name)) names.add(e.name);
+      }
+      // 兜底：findModelFile 因文件名格式差异扫不到、但目录里确有 json，也展示
+      for (const e of all) {
+        if (names.has(e.name)) continue;
         try {
-          if (fs.readdirSync(path.join(dir, e.name)).some(f => f.endsWith('.json'))) models.push(e.name);
+          if (fs.readdirSync(path.join(root, e.name)).some(f => f.endsWith('.json'))) names.add(e.name);
         } catch (x) {}
       }
-      models.sort();
-    }
-    return models.length ? models : ['Hiyori'];
-  } catch (e) { return ['Hiyori']; }
+    } catch (e) {}
+  }
+  const models = [...names].sort();
+  return models.length ? models : ['Hiyori'];
 }
 const MODEL_NAMES = {
   'Mao': '魔法少女 Mao', 'hiyori': '日和 Hiyori', 'Haru': '春 Haru',
@@ -1345,7 +1355,8 @@ async function downloadHubModel(dirName, alias, progressCb) {
     if (!blobs.length) throw new Error('模型不存在或仓库目录读取失败');
     files = blobs.map(t => ({ rel: t.path.slice(('models/' + dirName + '/').length), sha: t.sha }));
   }
-  const dst = path.join(RES, 'assets', 'live2d', alias);
+  // 下载到 userData/live2d（不放程序安装目录，避免升级/重装丢模型）
+  const dst = path.join(USER_MODELS_DIR, alias);
   fs.mkdirSync(dst, { recursive: true });
   let done = 0, failed = 0;
   for (const f of files) {
@@ -1417,7 +1428,8 @@ async function downloadModel(sourceKey, dirName, alias, progressCb) {
   const src = MODEL_SOURCES.find(s => s.key === sourceKey) || MODEL_SOURCES[0];
   if (src.key === 'hub') return downloadHubModel(dirName, alias, progressCb);
   const base = src.path + '/' + dirName + '/';
-  const dst = path.join(RES, 'assets', 'live2d', alias);
+  // 同样下载到 userData/live2d，避免升级丢模型
+  const dst = path.join(USER_MODELS_DIR, alias);
   // 找 json
   let jname = null, j = null;
   for (const cand of ['model.model.json', '.model.json', dirName + '.model.json', 'model.json']) {
@@ -1741,14 +1753,20 @@ function growthTick() {
 }
 function findModelFile(name) {
   // 扫描目录内任意 model json（文件名不限：xxx.model3.json / model.json / xxx.model.json）
-  const d = path.join(RES, 'assets', 'live2d', name);
-  try {
-    const files = fs.readdirSync(d);
-    const f3 = files.find(f => f.endsWith('.model3.json'));
-    if (f3) return { name, file: f3, c3: true };
-    const f2 = files.find(f => f.endsWith('.model.json') || f === 'model.json');
-    if (f2) return { name, file: f2, c3: false };
-  } catch (e) {}
+  // 先找内置模型目录，再找用户下载目录（userData/live2d，升级不丢）
+  const candidates = [
+    { dir: path.join(RES, 'assets', 'live2d', name), user: false },
+    { dir: path.join(USER_MODELS_DIR, name), user: true }
+  ];
+  for (const c of candidates) {
+    try {
+      const files = fs.readdirSync(c.dir);
+      const f3 = files.find(f => f.endsWith('.model3.json'));
+      if (f3) return { name, file: f3, c3: true, dir: c.dir, user: c.user };
+      const f2 = files.find(f => f.endsWith('.model.json') || f === 'model.json');
+      if (f2) return { name, file: f2, c3: false, dir: c.dir, user: c.user };
+    } catch (e) {}
+  }
   return null;
 }
 function setLive2dSize(size) {
@@ -4713,7 +4731,18 @@ let thumbTarget = null;   // 缩略图生成时临时指定的模型（主进程
 ipcMain.handle('get-live2d-model', (event, askName) => {
   const target = thumbTarget || askName || live2dModel;
   const info = findModelFile(target) || findModelFile('Hiyori');
-  return info || { name: target, file: target + '.model3.json', c3: true };
+  if (!info) return { name: target, file: target + '.model3.json', c3: true };
+  // 用户下载的模型在 userData 下，不在 renderer 目录里，必须给绝对 file:// URL，
+  // 否则前端用相对路径 assets/live2d/... 会 404（模型加载不出来）
+  let absPath = null;
+  if (info.dir) {
+    try {
+      absPath = 'file:///' + path.join(info.dir, info.file).replace(/\\/g, '/').replace(/^\/+/, '');
+    } catch (e) {}
+  }
+  // url 编码空格/中文等字符，避免加载失败
+  if (absPath) absPath = encodeURI(absPath);
+  return { name: info.name, file: info.file, c3: info.c3, user: !!info.user, path: absPath };
 });
 ipcMain.handle('load-pet-theme', (event, name) => {
   const dir = path.join(PETS_DIR, name);
