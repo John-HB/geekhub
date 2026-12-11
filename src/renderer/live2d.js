@@ -97,7 +97,8 @@
     } else {
       info = await window.ballApi.getLive2dModel();
     }
-    const modelPath = `assets/live2d/${info.name}/${info.file}`;
+    // 用户下载的模型存放在 userData 下，主进程会给出绝对 file:// 路径；内置模型回退相对路径
+    const modelPath = info.path || `assets/live2d/${info.name}/${info.file}`;
     model = await PIXI.live2d.Live2DModel.from(modelPath, {
       autoInteract: false,
       autoUpdate: true
