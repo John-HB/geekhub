@@ -67,14 +67,27 @@
 
     let full = '';
     let finished = false;
-    const onDelta = (d) => { full += d; m.bubble.textContent = full; msgs.scrollTop = msgs.scrollHeight; };
+    let gotDelta = false;
+    // 思考/工具调用阶段显示进度，避免用户以为卡死
+    const showProgress = (text) => {
+      if (gotDelta || finished) return;
+      m.bubble.classList.add('thinking');
+      m.bubble.innerHTML = '<span class="spin"></span><span class="think-text"></span>';
+      m.bubble.querySelector('.think-text').textContent = text;
+    };
+    showProgress('正在理解你的问题…');
+    const onDelta = (d) => {
+      if (!gotDelta) { gotDelta = true; m.bubble.classList.remove('thinking'); }
+      full += d; m.bubble.textContent = full; msgs.scrollTop = msgs.scrollHeight;
+    };
     const onDone = (f) => {
       // 停止时主进程发的是"（已停止）"占位，保留已生成内容更合理
       if (f && f !== '（已停止）' && f !== '（响应超时，请重试）') full = f;
+      m.bubble.classList.remove('thinking');
       m.bubble.textContent = full || '（无内容）';
       finish();
     };
-    const onErr = (msg) => { m.bubble.textContent = '😵 ' + msg; m.bubble.classList.add('err'); finish(); };
+    const onErr = (msg) => { m.bubble.classList.remove('thinking'); m.bubble.textContent = '😵 ' + msg; m.bubble.classList.add('err'); finish(); };
     const finish = () => {
       if (finished) return;
       finished = true; clearTimeout(watchdog);
@@ -88,6 +101,7 @@
     };
     // 渲染层看门狗：35 秒无论如何解除 busy，绝不卡死
     const watchdog = setTimeout(() => {
+      m.bubble.classList.remove('thinking');
       if (!full) m.bubble.textContent = '😵 响应超时，请重试或检查网络';
       finish();
     }, 35000);
@@ -97,6 +111,7 @@
       window.api.onStreamDelta(onDelta);
       window.api.onStreamDone(onDone);
       window.api.onStreamError(onErr);
+      if (window.api.onStreamProgress) window.api.onStreamProgress((p) => { if (p && p.text) showProgress(p.text); });
       try {
         await window.api.aiChatStream(text);
       } catch (e) { /* 已由事件处理 */ }

@@ -85,6 +85,11 @@
   .msg .bubble{padding:13px 17px}
   .msg .bubble:not(.err){letter-spacing:.1px}
   .typing{color:var(--muted);font-size:12px;font-style:italic}
+  /* 思考/工具调用进度提示 */
+  .bubble.thinking{color:var(--muted);font-size:13px;display:flex;align-items:center;gap:9px;min-height:24px}
+  .bubble.thinking .spin{display:inline-block;width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;flex-shrink:0}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .bubble.thinking .think-text{font-style:normal}
   .cursor{display:inline-block;width:2px;height:14px;background:var(--accent);margin-left:2px;animation:blink 1s infinite;vertical-align:text-bottom}
   @keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
   /* 快捷指令栏：默认只显示常用的几个，末尾箭头展开/收起，无横向滚动条 */

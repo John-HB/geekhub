@@ -1,9 +1,10 @@
 const { contextBridge, ipcRenderer } = require('electron');
 // 流式回调单例：只保留当前对话的回调，避免多次对话监听器叠加导致回复串到旧气泡
-const _streamCbs = { delta: null, done: null, error: null };
+const _streamCbs = { delta: null, done: null, error: null, progress: null };
 ipcRenderer.on('ai-stream-delta', (e, d) => { if (_streamCbs.delta) _streamCbs.delta(d); });
 ipcRenderer.on('ai-stream-done', (e, d) => { if (_streamCbs.done) _streamCbs.done(d); });
 ipcRenderer.on('ai-stream-error', (e, d) => { if (_streamCbs.error) _streamCbs.error(d); });
+ipcRenderer.on('ai-stream-progress', (e, d) => { if (_streamCbs.progress) _streamCbs.progress(d); });
 contextBridge.exposeInMainWorld('api', {
   aiChat: (text) => ipcRenderer.invoke('ai-chat', text),
   aiConfig: () => ipcRenderer.invoke('ai-config'),
@@ -30,6 +31,7 @@ contextBridge.exposeInMainWorld('api', {
   onStreamDelta: (cb) => { _streamCbs.delta = cb; },
   onStreamDone: (cb) => { _streamCbs.done = cb; },
   onStreamError: (cb) => { _streamCbs.error = cb; },
+  onStreamProgress: (cb) => { _streamCbs.progress = cb; },
   onReminder: (cb) => ipcRenderer.on('ai-reminder-fired', (e, d) => cb(d)),
   issueList: () => ipcRenderer.invoke('issue-list'),
   issueSearch: (q, cat) => ipcRenderer.invoke('issue-search', q, cat),

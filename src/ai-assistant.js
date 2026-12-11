@@ -680,7 +680,8 @@ function createAssistant(ctx) {
 
   // 流式请求（SSE）：带 system prompt + tools，先跑工具调用循环，再流式输出最终答案
   // 返回 { abort } 用于中途停止
-  function chatStream(payload, onDelta, onDone, onError) {
+  function chatStream(payload, onDelta, onDone, onError, onProgress) {
+    const progress = typeof onProgress === 'function' ? onProgress : () => {};
     const cfg = ctx.getConfig();
     if (!cfg.baseUrl || !cfg.apiKey || !cfg.model) {
       onError(new Error('请先在「AI 助手 → 设置」里填写 API 地址、密钥和模型名'));
@@ -744,10 +745,11 @@ function createAssistant(ctx) {
             }
           });
           res.on('end', () => {
-            if (full) history.push({ role: 'assistant', content: full });
+            const cleaned = stripDsml(full);
+            if (cleaned) history.push({ role: 'assistant', content: cleaned });
             if (history.length > MAX_HISTORY) history.splice(0, history.length - MAX_HISTORY);
             persistHistory();
-            onDone(full); resolve();
+            onDone(cleaned); resolve();
           });
           res.on('error', (e) => { onError(new Error(friendlyError(e))); resolve(); });
         });
@@ -759,19 +761,39 @@ function createAssistant(ctx) {
     }
 
     // 先非流式跑一轮，看模型要不要调工具（带 system + tools）
+    progress({ stage: 'thinking', text: '正在理解你的问题…' });
     apiRequest({ model: cfg.model, messages, tools: TOOLS, tool_choice: 'auto', temperature: 0.7 })
       .then(async (resp) => {
         if (aborted) return;
         let choice = resp.choices && resp.choices[0];
-        for (let round = 0; round < 5 && choice && choice.message && choice.message.tool_calls && choice.message.tool_calls.length && !aborted; round++) {
+        for (let round = 0; round < 5 && choice && choice.message && !aborted; round++) {
+          // 标准 tool_calls，或 DSML 格式（模型写在 content 里的工具调用）
+          const content = choice.message.content || '';
+          const dsmlCalls = parseDsmlCalls(content);
+          const calls = (choice.message.tool_calls && choice.message.tool_calls.length)
+            ? choice.message.tool_calls : dsmlCalls;
+          if (!calls.length) break;
+          const cleanContent = stripDsml(content);
+          // 把这一轮的 assistant 消息规范化：清掉 DSML 标记，挂上标准 tool_calls
+          choice.message = {
+            role: 'assistant',
+            content: cleanContent,
+            ...(choice.message.tool_calls ? { tool_calls: choice.message.tool_calls } : {})
+          };
           messages.push(choice.message);
-          for (const call of choice.message.tool_calls) messages.push(await execToolCall(call));
+          for (const call of calls) {
+            progress({ stage: 'tool', text: '正在调用工具：' + (call.function && call.function.name || '…') });
+            messages.push(await execToolCall(call));
+          }
+          progress({ stage: 'thinking', text: '正在整理结果…' });
           resp = await apiRequest({ model: cfg.model, messages, tools: TOOLS, tool_choice: 'auto', temperature: 0.7 });
           choice = resp.choices && resp.choices[0];
         }
         if (aborted) return;
         // 若模型已给出正文，直接分块输出（避免二次请求）；否则流式生成
-        const text = choice && choice.message && choice.message.content;
+        let text = choice && choice.message && choice.message.content;
+        text = stripDsml(text); // 兜底：即使没解析成工具调用，也绝不让 DSML 标记显示给用户
+        progress({ stage: 'answering', text: '正在生成回答…' });
         if (text && text.trim()) {
           history.push({ role: 'assistant', content: text });
           if (history.length > MAX_HISTORY) history.splice(0, history.length - MAX_HISTORY);
@@ -830,6 +852,47 @@ function createAssistant(ctx) {
   * 用户问"有哪些记录/覆盖哪些设备"用 list_issues 或 issue_categories
 【重要】用户要求打开 GeekHub 的任何功能（包括待办事项、助手系统里的小页面、右键菜单里的功能、设置页等），都要调用 open_tool 尝试，不要回答"我打不开""我没有这个工具""你得手动点"——你确实有 open_tool 能打开这些！即使不确定名字，也要试着调用一次。${memText}
 ${cfg.systemPrompt || ''}`;
+  }
+
+  // ===== DSML 格式工具调用兼容 =====
+  // 有些模型（如 deepseek-flash / qwen 系）不用标准 tool_calls，而是在 content 里输出：
+  // <|DSML|>| invoke name="list_files"><|DSML|>| parameter name="path" string "true"><|DSML|> parameter>
+  // 这里把它解析成标准工具调用，并把标记从正文里清掉，避免原样显示给用户
+  const TOOL_NAMES = new Set(TOOLS.map(t => t.function ? t.function.name : t.name));
+  function parseDsmlCalls(text) {
+    const calls = [];
+    const clean = String(text || '');
+    // 匹配 invoke 开标签：name="xxx"，容忍 DSML 分隔符与空白
+    const invokeRe = /<\|DSML\|>\s*\|?\s*invoke\s+name=["']?([\w]+)["']?\s*[^>]*>/gi;
+    const paramRe = /<\|DSML\|>\s*\|?\s*parameter\s+name=["']?([\w]+)["']?\s+(?:string|number|bool|boolean)?\s+["']?([\s\S]*?)["']?\s*>/gi;
+    let m;
+    const invocations = [];
+    while ((m = invokeRe.exec(clean)) !== null) invocations.push({ name: m[1], start: m.index, end: m.index + m[0].length });
+    for (let i = 0; i < invocations.length; i++) {
+      const inv = invocations[i];
+      if (!TOOL_NAMES.has(inv.name)) continue;
+      const segment = clean.slice(inv.end, i + 1 < invocations.length ? invocations[i + 1].start : clean.length);
+      const args = {};
+      let pm;
+      paramRe.lastIndex = 0;
+      while ((pm = paramRe.exec(segment)) !== null) {
+        let v = pm[2].trim();
+        // 尝试还原类型
+        if (/^(true|false)$/i.test(v)) v = v.toLowerCase() === 'true';
+        else if (/^-?\d+(\.\d+)?$/.test(v)) v = Number(v);
+        else { try { v = JSON.parse(v); } catch (e) {} }
+        args[pm[1]] = v;
+      }
+      calls.push({ id: 'dsml_' + Date.now() + '_' + i, type: 'function', function: { name: inv.name, arguments: JSON.stringify(args) } });
+    }
+    return calls;
+  }
+  function stripDsml(text) {
+    return String(text || '')
+      .replace(/<\|DSML\|>[\s\S]*?>/g, '')      // 去掉所有 DSML 标签
+      .replace(/<\/?\|?DSML\|?>/g, '')           // 去掉残留的 DSML 闭合
+      .replace(/<\|\s*\|?\s*DSML[\s\S]*?\|>/g, '')
+      .trim();
   }
 
   // 执行 AI 返回的工具调用

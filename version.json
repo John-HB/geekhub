@@ -1,6 +1,6 @@
 {
-  "version": "1.2.0",
+  "version": "1.2.1",
   "name": "GeekHub",
-  "notes": "AI顶栏布局重构+设置页美化",
+  "notes": "AI思考过程可视化+DSML工具调用修复",
   "commit": ""
 }

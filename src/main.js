@@ -4400,7 +4400,8 @@ ipcMain.handle('ai-chat-stream', (e, text) => {
         { model: aiConfig.model, messages: [{ role: 'user', content: String(text) }], temperature: 0.7 },
         (delta) => { if (!aborted) { fullSoFar += delta; wc.send('ai-stream-delta', delta); } },
         (full) => { if (!aborted) done(full || fullSoFar, 'ai-stream-done'); },
-        (err) => { if (!aborted) done('😵 ' + (err.message || err), 'ai-stream-error'); }
+        (err) => { if (!aborted) done('😵 ' + (err.message || err), 'ai-stream-error'); },
+        (p) => { if (!aborted) { try { wc.send('ai-stream-progress', p); } catch (_) {} } }
       );
     } catch (e) {
       done('😵 ' + (e.message || '启动失败'), 'ai-stream-error');
