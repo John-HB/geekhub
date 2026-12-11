@@ -103,6 +103,7 @@ function setTool(t) {
   if (tool !== t) {
     clearCrop();                 // 切走时清裁剪选区
     if (selected >= 0) { selected = -1; drawSelection(); }   // 切走时清选中
+    if (typeof closeTextInput === 'function') closeTextInput(); // 切走时关文字输入浮层
   }
   tool = t;
   document.querySelectorAll('.pt').forEach(b => b.classList.toggle('active', b.dataset.tool === t));
@@ -142,6 +143,8 @@ function undo() {
   redraw(); drawSelection();
 }
 function clearAll() {
+  // 先关掉可能开着的文字输入框：否则清空画布后，那个「输入文字」浮层仍残留在屏幕上
+  if (typeof closeTextInput === 'function') closeTextInput();
   snapshot();
   elements = []; selected = -1;
   redraw(); drawSelection();
@@ -559,7 +562,8 @@ ti.addEventListener('blur', () => {
   ti._blurTimer = setTimeout(() => {
     if (!tiActive) return;
     if (document.activeElement === ti) return;
-    if (!ti.value.trim()) return;
+    // 关键：空值也要关掉输入框，否则浮层一直挂在屏幕上、且全局快捷键被 tiActive 全部禁用（Esc 也没反应）
+    if (!ti.value.trim()) { closeTextInput(); return; }
     commitText();
   }, 600);
 });
@@ -578,7 +582,11 @@ function commitText() {
 
 // ---- 快捷键 ----
 window.addEventListener('keydown', e => {
-  if (tiActive) return;
+  if (tiActive) {
+    // 输入框开着时（即使已失焦），Esc 仍要能关掉它，避免卡住无法操作
+    if (e.key === 'Escape') { e.preventDefault(); closeTextInput(); }
+    return;
+  }
   const k = e.key.toLowerCase();
   if (e.ctrlKey && k === 'z') { e.preventDefault(); undo(); }
   else if (e.ctrlKey && k === 's') { e.preventDefault(); saveShot(); }
