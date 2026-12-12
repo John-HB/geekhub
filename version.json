@@ -1,6 +1,6 @@
 {
-  "version": "1.2.4",
+  "version": "1.2.5",
   "name": "GeekHub",
-  "notes": "修复下载模型被顶掉：模型改存userData，升级/重装不再丢失",
+  "notes": "补发完整安装包：含模型存userData防丢失、模型下载修复、教鞭输入框修复、AI对话持久化等累计更新",
   "commit": ""
 }
