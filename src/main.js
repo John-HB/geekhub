@@ -2,7 +2,7 @@
 const { app, BrowserWindow, ipcMain, shell, Tray, Menu, nativeImage, screen, globalShortcut, clipboard, dialog, desktopCapturer, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { spawn } = require('child_process');
+const { spawn, execSync } = require('child_process');
 const os = require('os');
 const https = require('https');
 const url = require('url');
@@ -2972,21 +2972,40 @@ function srcRoot() {
   // 开发模式：__dirname（就是 src/ 本身）
   return app.isPackaged ? RES.replace(/[\\/]renderer$/, '') : __dirname;
 }
+// 工具目录根：仓库 tools/ 对应这里（打包在 resources/tools，开发在项目 tools/）
+function toolsRoot() {
+  try {
+    // 与 scanner.getToolsDir 保持一致：优先用实际存在的目录
+    const d = getToolsDir();
+    if (d) return d;
+  } catch (e) {}
+  return app.isPackaged ? path.join(process.resourcesPath, 'tools') : path.join(__dirname, '..', 'tools');
+}
+// 远端仓库路径 -> 本地绝对路径（src/ 和 tools/ 两个前缀分别落到不同根目录）
+function localPathFor(remotePath) {
+  const s = String(remotePath || '').replace(/\\/g, '/');
+  if (s.startsWith('src/')) return path.join(srcRoot(), s.slice(4).replace(/\//g, path.sep));
+  if (s.startsWith('tools/')) return path.join(toolsRoot(), s.slice(6).replace(/\//g, path.sep));
+  return null;
+}
 // 增量对比：本地文件按 git blob sha1 算法（纯字节）求指纹，与远端 tree 的 sha 比对
 // 热更新写入的文件与远端字节完全一致 → 后续 check/apply 自动跳过，实现"只更新变化的文件"
 function gitBlobSha(buf) {
   return crypto.createHash('sha1').update('blob ' + buf.length + '\0').update(buf).digest('hex');
 }
 function diffRemoteFiles(files) {
-  const root = srcRoot();
   // 比对时忽略 CRLF/LF 差异：Windows 上写入的文件会被转成 CRLF，若按字节比对
-  // 会导致"每次都提示有更新、下载后仍不一致"的死循环
+  // 会导致"每次都提示有更新、下载后仍不一致"的死循环。
+  // 但二进制（exe/dll/图片等）绝不能做文本归一化，否则指纹永远对不上，会陷入反复下载
   const norm = b => Buffer.from(b.toString('utf-8').replace(/\r\n/g, '\n'));
+  const isBinary = p => /\.(exe|dll|png|jpe?g|ico|gif|bmp|zip|woff2?|ttf|mp3|wav|moc3)$/i.test(p);
   return files.filter(t => {
     try {
-      const local = path.join(root, t.path.slice(4).replace(/\//g, path.sep));
-      if (!fs.existsSync(local)) return true;                 // 本地缺失 → 需下载
-      return gitBlobSha(norm(fs.readFileSync(local))) !== t.sha;
+      const local = localPathFor(t.path);
+      if (!local) return false;                                // 不认识的路径不参与
+      if (!fs.existsSync(local)) return true;                  // 本地缺失 → 需下载
+      const buf = fs.readFileSync(local);
+      return gitBlobSha(isBinary(t.path) ? buf : norm(buf)) !== t.sha;
     } catch (e) { return true; }
   });
 }
@@ -3095,7 +3114,7 @@ ipcMain.handle('updater-apply', async () => {
   try {
     _hubTree = null;  // 强制刷新目录，避免用到 30 分钟内的旧缓存
     const tree = await hubTree();
-    const files = tree.filter(t => t.type === 'blob' && t.path.startsWith('src/'));
+    const files = tree.filter(t => t.type === 'blob' && (t.path.startsWith('src/') || t.path.startsWith('tools/')));
     const todo = diffRemoteFiles(files);   // 增量：只下载本地缺失或内容不一致的文件
     if (!todo.length) {
       // 写回真实远端版本（不能用手全局 remoteVersion，它初始化为出厂值 1.0.1 且从不更新，
@@ -3105,18 +3124,29 @@ ipcMain.handle('updater-apply', async () => {
       saveSettings();
       return { ok: true, files: 0, skipped: files.length, failed: 0, needRestart: false };
     }
-    const root = srcRoot();
     let ok = 0, fail = 0;
     for (const t of todo) {
-      const rel = t.path.slice(4); // 去掉 'src/' 前缀
-      const local = path.join(root, rel.replace(/\//g, path.sep));
+      const local = localPathFor(t.path);
+      if (!local) continue;
       const buf = await hubFetchBlob(HUB_OWNER, HUB_REPO, HUB_BRANCH, t.path, t.sha);
-      if (buf) {
-        fs.mkdirSync(path.dirname(local), { recursive: true });
-        try { if (fs.existsSync(local)) fs.unlinkSync(local); } catch (e) {}
-        fs.writeFileSync(local, buf);
-        ok++;
-      } else fail++;
+      if (!buf) { fail++; continue; }
+      fs.mkdirSync(path.dirname(local), { recursive: true });
+      // 工具 exe 可能正在运行（文件被占用无法覆盖）：先尝试结束同名进程
+      if (/\.exe$/i.test(t.path)) {
+        try { execSync('taskkill /F /IM "' + path.basename(local) + '"', { stdio: 'ignore' }); } catch (e) {}
+        await new Promise(r => setTimeout(r, 300));
+      }
+      let wrote = false;
+      for (let attempt = 0; attempt < 2 && !wrote; attempt++) {
+        try {
+          if (fs.existsSync(local)) fs.unlinkSync(local);
+          fs.writeFileSync(local, buf);
+          wrote = true;
+        } catch (e) {
+          if (attempt === 0) await new Promise(r => setTimeout(r, 500));
+        }
+      }
+      if (wrote) ok++; else fail++;
     }
     if (fail > 0) throw new Error(`更新不完整（成功 ${ok}/${todo.length}，失败 ${fail}），未写入版本标记；请检查网络后重试`);
     const v = await remoteVersionGet().catch(() => null);
