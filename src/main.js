@@ -3114,7 +3114,13 @@ ipcMain.handle('updater-apply', async () => {
   try {
     _hubTree = null;  // 强制刷新目录，避免用到 30 分钟内的旧缓存
     const tree = await hubTree();
-    const files = tree.filter(t => t.type === 'blob' && (t.path.startsWith('src/') || t.path.startsWith('tools/')));
+    // 只更新代码文件：src/renderer/assets/ 是资源目录（远端有 600+ 个 live2d 模型文件、共几 GB），
+    // 一旦被当成代码下载会把更新卡死；这些资源随安装包分发，不走热更新
+    const files = tree.filter(t => {
+      if (t.type !== 'blob') return false;
+      if (t.path.startsWith('src/renderer/assets/')) return false;
+      return t.path.startsWith('src/') || t.path.startsWith('tools/');
+    });
     const todo = diffRemoteFiles(files);   // 增量：只下载本地缺失或内容不一致的文件
     if (!todo.length) {
       // 写回真实远端版本（不能用手全局 remoteVersion，它初始化为出厂值 1.0.1 且从不更新，
