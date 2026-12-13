@@ -101,6 +101,8 @@ function scanTools(toolsDir) {
     }
 
     tools.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+    // 空分类不展示（比如整个分类的工具被移走/删掉后，避免界面上出现空白 tab）
+    if (!tools.length) continue;
     categories.push({
       id: catEntry.name,
       name: catMeta.name || catEntry.name,
