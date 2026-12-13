@@ -1,6 +1,6 @@
 {
-  "version": "1.2.5",
+  "version": "1.2.6",
   "name": "GeekHub",
-  "notes": "补发完整安装包：含模型存userData防丢失、模型下载修复、教鞭输入框修复、AI对话持久化等累计更新",
+  "notes": "工具更新到云端：计时器归入游戏娱乐+常驻托盘；改枪码新增 GitHub 云同步；更新器支持 tools 目录",
   "commit": ""
 }
