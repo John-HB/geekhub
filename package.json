@@ -1,6 +1,6 @@
 {
   "name": "geekhub",
-  "version": "1.2.6",
+  "version": "1.2.8",
   "description": "GeekHub - 可扩展的桌面工具聚合平台",
   "main": "src/main.js",
   "scripts": {
@@ -56,7 +56,8 @@
       "shortcutName": "GeekHub",
       "deleteAppDataOnUninstall": false,
       "include": "build/installer.nsh"
-    }
+    },
+    "asar": false
   },
   "devDependencies": {
     "electron": "40.10.2",
