@@ -197,28 +197,51 @@
     list.forEach(s => { const g = s.group || '默认'; (groups[g] = groups[g] || []).push(s); });
     Object.keys(groups).forEach(g => {
       const gh = document.createElement('div');
-      gh.className = 's-group'; gh.textContent = '▾ ' + g;
+      gh.className = 's-group';
+      const gt = document.createElement('span'); gt.textContent = '▾ ' + g;
+      gh.appendChild(gt);
+      // 分组重命名：把该组所有会话一起改到新组名
+      const gEdit = document.createElement('span');
+      gEdit.className = 'g-edit'; gEdit.textContent = '✎'; gEdit.title = '重命名分组「' + g + '」';
+      gEdit.onclick = async (ev) => {
+        ev.stopPropagation();
+        const newG = await uiPrompt('重命名分组', '分组「' + g + '」下有 ' + groups[g].length + ' 个会话，改名后它们都会移到新分组。', g);
+        if (!newG || newG === g) return;
+        const r = await window.api.aiGroupRename(g, newG);
+        if (r.ok) renderSessions();
+        else await uiAlert('改名失败', r.error || '未知原因');
+      };
+      gh.appendChild(gEdit);
       el.appendChild(gh);
       groups[g].forEach(s => {
         const div = document.createElement('div');
         div.className = 's-item' + (s.id === currentSessionId ? ' active' : '');
         const nm = document.createElement('span'); nm.className = 'nm';
         nm.textContent = s.name + (s.count ? ' (' + s.count + ')' : '');
-        const edit = document.createElement('span'); edit.className = 'del edit'; edit.textContent = '✎';
-        edit.title = '重命名/改分组';
+        // 会话改名（独立）
+        const edit = document.createElement('span'); edit.className = 'act edit'; edit.textContent = '✎';
+        edit.title = '重命名会话';
         edit.onclick = async (ev) => {
           ev.stopPropagation();
-          const val = await uiPrompt('重命名会话 / 改分组',
-            '当前：' + (s.group || '默认') + '/' + s.name + '\n\n填「组名/会话名」可同时改分组和名称，如：工作/周报讨论',
-            s.name);
-          if (!val) return;
-          const parts = val.split('/');
-          const newName = parts.length > 1 ? parts.slice(1).join('/') : val;
-          const newGroup = parts.length > 1 ? parts[0] : (s.group || '默认');
-          await window.api.aiSessionRename(s.id, newName, newGroup);
+          const newName = await uiPrompt('重命名会话', '当前名称：' + s.name, s.name);
+          if (!newName || newName === s.name) return;
+          await window.api.aiSessionRename(s.id, newName, s.group || '默认');
           renderSessions();
         };
-        const del = document.createElement('span'); del.className = 'del'; del.textContent = '✕';
+        // 改会话所属分组（独立）
+        const move = document.createElement('span'); move.className = 'act move'; move.textContent = '📁';
+        move.title = '移动到分组（可直接输入新分组名）';
+        move.onclick = async (ev) => {
+          ev.stopPropagation();
+          const existing = [...new Set(list.map(x => x.group || '默认'))].filter(x => x !== (s.group || '默认'));
+          const newG = await uiPrompt('移动会话到分组',
+            '当前分组：' + (s.group || '默认') + '\n现有分组：' + (existing.join('、') || '无') + '\n\n输入分组名（可填新的）',
+            s.group || '默认');
+          if (!newG || newG === (s.group || '默认')) return;
+          await window.api.aiSessionRename(s.id, s.name, newG);
+          renderSessions();
+        };
+        const del = document.createElement('span'); del.className = 'act del'; del.textContent = '✕';
         del.onclick = async (ev) => {
           ev.stopPropagation();
           if (!await uiConfirm('删除会话', '确定删除「' + s.name + '」？此操作不可恢复。')) return;
@@ -226,7 +249,7 @@
           if (currentSessionId === s.id) { msgs.innerHTML = ''; currentSessionId = null; }
           renderSessions();
         };
-        div.appendChild(nm); div.appendChild(del);
+        div.appendChild(nm); div.appendChild(edit); div.appendChild(move); div.appendChild(del);
         div.onclick = async () => {
           const r = await window.api.aiSessionSwitch(s.id);  // 只调一次
           if (!r.ok) return;

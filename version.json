@@ -1,6 +1,6 @@
 {
-  "version": "1.2.12",
+  "version": "1.2.13",
   "name": "GeekHub",
-  "notes": "AI助手多会话隔离与分组",
+  "notes": "会话改名与分组改名独立操作",
   "commit": ""
 }

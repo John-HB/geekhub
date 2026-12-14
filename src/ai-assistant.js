@@ -1150,6 +1150,18 @@ ${cfg.systemPrompt || ''}`;
     persistSessions();
     return { ok: true };
   }
+  // 重命名整个分组：把该组下所有会话改到新组名
+  function renameGroup(oldName, newName) {
+    const oldG = String(oldName || '默认'), newG = String(newName || '').trim().slice(0, 20);
+    if (!newG) return { ok: false, error: '分组名不能为空' };
+    if (oldG === newG) return { ok: true, count: 0 };
+    let count = 0;
+    for (const s of sessions.values()) {
+      if ((s.group || '默认') === oldG) { s.group = newG; count++; }
+    }
+    persistSessions();
+    return { ok: true, count };
+  }
   function deleteSession(id) {
     if (!sessions.has(id)) return { ok: false, error: '会话不存在' };
     sessions.delete(id);
@@ -1207,7 +1219,7 @@ ${cfg.systemPrompt || ''}`;
   }
 
   return { chat, chatStream, clearHistory, getHistory, setHistoryLimit, testConfig, listModels, TOOLS,
-    listSessions, newSession, switchSession, renameSession, deleteSession, currentSession,
+    listSessions, newSession, switchSession, renameSession, renameGroup, deleteSession, currentSession,
     getContextStats, compressHistory };
 }
 

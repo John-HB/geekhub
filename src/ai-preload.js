@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('api', {
   aiSessions: () => ipcRenderer.invoke('ai-sessions'),
   aiSessionNew: (name, group) => ipcRenderer.invoke('ai-session-new', name, group),
   aiSessionCurrent: () => ipcRenderer.invoke('ai-session-current'),
+  aiGroupRename: (oldName, newName) => ipcRenderer.invoke('ai-group-rename', oldName, newName),
   aiSessionSwitch: (id) => ipcRenderer.invoke('ai-session-switch', id),
   aiSessionRename: (id, name, group) => ipcRenderer.invoke('ai-session-rename', id, name, group),
   aiSessionDel: (id) => ipcRenderer.invoke('ai-session-del', id),
