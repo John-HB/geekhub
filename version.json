@@ -1,6 +1,6 @@
 {
-  "version": "1.2.13",
+  "version": "1.2.14",
   "name": "GeekHub",
-  "notes": "会话改名与分组改名独立操作",
+  "notes": "右键一键更新功能",
   "commit": ""
 }

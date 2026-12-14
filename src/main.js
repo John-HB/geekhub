@@ -2332,6 +2332,7 @@ function buildTrayMenu() {
       } },
       { type: 'separator' }
     ] : []),
+    { label: '⬆️ 一键更新（检查·下载·重启）', click: () => oneClickUpdate() },
     { label: '🤖 跟助手说句话…', click: () => openAiWindow() },
     { label: '📋 待办事项', click: () => openTodoWindow() },
     { type: 'separator' },
@@ -2552,6 +2553,7 @@ ipcMain.on('ball-state', (event, state) => {
 ipcMain.on('ball-menu', () => {
   // 精简版右键：只保留高频操作，其余设置移到「设置 → 助手外观与行为」
   const m = Menu.buildFromTemplate([
+    { label: '⬆️ 一键更新', click: () => oneClickUpdate() },
     { label: '🤖 跟助手说句话…', click: () => openAiWindow() },
     { label: '📋 待办事项', click: () => openTodoWindow() },
     { label: '打开 GeekHub', click: showMainWindow },
@@ -3110,7 +3112,8 @@ ipcMain.handle('updater-check', async () => {
              changed: 0, total: 0, checkError: String(e && e.message || e) };
   }
 });
-ipcMain.handle('updater-apply', async () => {
+// 下载并应用更新的核心逻辑（updater-apply handler 与「一键更新」共用）
+async function applyUpdateCore() {
   try {
     _hubTree = null;  // 强制刷新目录，避免用到 30 分钟内的旧缓存
     const tree = await hubTree();
@@ -3160,7 +3163,8 @@ ipcMain.handle('updater-apply', async () => {
     saveSettings();
     return { ok: true, files: ok, skipped: files.length - todo.length, failed: fail, needRestart: true };
   } catch (e) { return { error: e.message }; }
-});
+}
+ipcMain.handle('updater-apply', () => applyUpdateCore());
 ipcMain.handle('updater-restart', () => { app.relaunch(); app.exit(0); });
 // 自动检查开关
 ipcMain.handle('updater-auto-get', () => autoUpdateCheck);
@@ -3189,6 +3193,45 @@ function startAutoUpdateCheck() {
   setInterval(run, 1 * 3600 * 1000);
 }
 ipcMain.handle('updater-state', () => ({ hasUpdate: _hasUpdate, info: _updateInfo }));
+
+// ===== 一键更新：检查 → 下载 → 自动重启（托盘右键入口）=====
+let _updating = false;
+async function oneClickUpdate() {
+  if (_updating) return;
+  _updating = true;
+  const done = (title, msg, icon) => {
+    _updating = false;
+    try { dialog.showMessageBoxSync({ type: icon || 'info', title, message: msg, buttons: ['知道了'] }); } catch (e) {}
+  };
+  try {
+    // 1) 检查
+    const r = await Promise.race([
+      checkForUpdates(),
+      new Promise(res => setTimeout(() => res({ hasUpdate: false, timedOut: true }), 45000))
+    ]).catch(e => ({ hasUpdate: false, error: String(e && e.message || e) }));
+    if (!r || r.timedOut || r.error) return done('检查更新失败', '网络似乎不太顺畅，没能检查到更新。请稍后再试。\n\n' + (r && r.error || ''), 'warning');
+    if (!r.hasUpdate) return done('已是最新版本', '当前已经是最新版，无需更新。');
+    // 2) 确认后下载
+    const v = r.latest || r.current || '新版';
+    const ans = dialog.showMessageBoxSync({
+      type: 'info', title: '发现新版本',
+      message: `发现新版本 ${v}，是否立即更新？`,
+      detail: '更新会自动下载变化的文件（不碰你的对话、待办和已下载的模型），完成后软件自动重启。',
+      buttons: ['立即更新', '稍后再说'], defaultId: 0, cancelId: 1
+    });
+    if (ans !== 0) { _updating = false; return; }
+    // 3) 下载并应用（复用与 updater-apply 相同的下载核心）
+    const res = await applyUpdateCore();
+    if (!res.ok || res.error) return done('更新失败', (res.error || '未知原因') + '\n\n本次没有改动任何文件，可稍后重试。', 'warning');
+    _hasUpdate = false; refreshTray();
+    // 4) 自动重启
+    try { app.relaunch(); } catch (e) {}
+    setTimeout(() => { _updating = false; app.exit(0); }, 300);
+  } catch (e) {
+    _updating = false;
+    done('更新出错', String(e && e.message || e), 'warning');
+  }
+}
 
 // ===== 屏幕标注（教鞭模式）：全屏透明画板，Alt+Z 开关，可勾画写字圈点并保存 =====
 let annotateWin = null;
