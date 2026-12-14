@@ -193,6 +193,8 @@
   .dlg{background:var(--card);border:1px solid var(--border);border-radius:14px;width:min(440px,90vw);padding:22px 24px;box-shadow:0 16px 50px rgba(10,25,50,.3)}
   .dlg h3{margin:0 0 12px;font-size:15px;color:var(--text)}
   .dlg .dlg-body{font-size:13px;line-height:1.8;color:var(--text);white-space:pre-wrap;max-height:50vh;overflow:auto}
+  .dlg .dlg-choices{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+  .dlg .dlg-choices button{text-align:left;padding:11px 13px}
   .dlg .dlg-btns{display:flex;gap:10px;justify-content:flex-end;margin-top:20px}
   .dlg button{padding:8px 18px;border-radius:8px;font-size:12px;cursor:pointer;border:1px solid var(--border);background:var(--bg);color:var(--text)}
   .dlg button.primary{background:var(--accent-grad);color:#fff;border:0}
@@ -204,6 +206,7 @@
   <div class="sessions" id="sessions">
     <div class="s-head">
       <button id="btnNewSession">＋ 新会话</button>
+      <button id="btnNewGroup">＋ 分组</button>
     </div>
     <div class="s-list" id="sessionList"></div>
   </div>
@@ -358,7 +361,8 @@
     <h3 id="dlgTitle">提示</h3>
     <div class="dlg-body" id="dlgBody"></div>
     <input id="dlgInput" style="display:none;width:100%;margin-top:12px;padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-family:inherit;font-size:13px" />
-    <div class="dlg-btns">
+    <div class="dlg-choices" id="dlgChoices" style="display:none"></div>
+    <div class="dlg-btns" id="dlgBtns">
       <button id="dlgCancel">取消</button>
       <button id="dlgOk" class="primary">确定</button>
     </div>

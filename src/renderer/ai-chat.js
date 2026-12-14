@@ -192,28 +192,42 @@
     try { list = (await window.api.aiSessions()) || []; } catch (e) {}
     const el = $('#sessionList');
     el.innerHTML = '';
-    // 按分组归类（WorkBuddy 风格）
+    // 按分组归类（分组顺序用独立的 groups 列表，空分组也能显示）
+    let groupList = [];
+    try { groupList = ((await window.api.aiGroupList()) || []).map(x => x.name || x); } catch (e) {}
     const groups = {};
     list.forEach(s => { const g = s.group || '默认'; (groups[g] = groups[g] || []).push(s); });
-    Object.keys(groups).forEach(g => {
+    // 合并：groups 列表里有的（含空组）+ 会话里出现的
+    const allGroups = [...new Set([...groupList, ...Object.keys(groups)])];
+    if (!allGroups.includes('默认')) allGroups.unshift('默认');
+    allGroups.forEach(g => {
       const gh = document.createElement('div');
       gh.className = 's-group';
-      const gt = document.createElement('span'); gt.textContent = '▾ ' + g;
+      const gt = document.createElement('span'); gt.textContent = '▾ ' + g + (groups[g] ? ' (' + groups[g].length + ')' : '');
       gh.appendChild(gt);
-      // 分组重命名：把该组所有会话一起改到新组名
-      const gEdit = document.createElement('span');
-      gEdit.className = 'g-edit'; gEdit.textContent = '✎'; gEdit.title = '重命名分组「' + g + '」';
-      gEdit.onclick = async (ev) => {
-        ev.stopPropagation();
-        const newG = await uiPrompt('重命名分组', '分组「' + g + '」下有 ' + groups[g].length + ' 个会话，改名后它们都会移到新分组。', g);
-        if (!newG || newG === g) return;
-        const r = await window.api.aiGroupRename(g, newG);
-        if (r.ok) renderSessions();
-        else await uiAlert('改名失败', r.error || '未知原因');
-      };
-      gh.appendChild(gEdit);
+      // 分组操作按钮：右键/点击小按钮弹出明确菜单（改名、删除）——只在非默认组显示
+      if (g !== '默认') {
+        const gEdit = document.createElement('span');
+        gEdit.className = 'g-edit'; gEdit.textContent = '⋯'; gEdit.title = '分组「' + g + '」的操作';
+        const showGroupMenu = async () => {
+          const act = await uiChoose('分组「' + g + '」', ['重命名分组', '删除分组（会话移回默认）']);
+          if (act === 0) {
+            const newG = await uiPrompt('重命名分组', '只改分组名，该组会话会跟着移到新名字。其他分组不受影响。', g);
+            if (!newG || newG === g) return;
+            const r = await window.api.aiGroupRename(g, newG);
+            if (r.ok) renderSessions(); else await uiAlert('改名失败', r.error || '未知原因');
+          } else if (act === 1) {
+            const ok = await uiConfirm('删除分组', '删除分组「' + g + '」？该组会话会移到「默认」，对话内容不会丢。');
+            if (!ok) return;
+            const r = await window.api.aiGroupDel(g);
+            if (r.ok) renderSessions(); else await uiAlert('删除失败', r.error || '未知原因');
+          }
+        };
+        gEdit.onclick = (ev) => { ev.stopPropagation(); showGroupMenu(); };
+        gh.appendChild(gEdit);
+      }
       el.appendChild(gh);
-      groups[g].forEach(s => {
+      (groups[g] || []).forEach(s => {
         const div = document.createElement('div');
         div.className = 's-item' + (s.id === currentSessionId ? ' active' : '');
         const nm = document.createElement('span'); nm.className = 'nm';
@@ -264,6 +278,13 @@
     });
   }
   $('#btnToggleSession').onclick = () => { $('#sessions').classList.toggle('open'); };
+  $('#btnNewGroup').onclick = async () => {
+    const name = await uiPrompt('新建分组', '输入新分组名称（建好后可把会话移动进来）：', '新分组');
+    if (!name) return;
+    const r = await window.api.aiGroupAdd(name);
+    if (r.ok) { renderSessions(); $('#sessions').classList.add('open'); }
+    else await uiAlert('新建分组失败', r.error || '未知原因');
+  };
   $('#btnNewSession').onclick = async () => {
     // 真新建会话（不再清空当前）。默认归到「默认」组；重命名/改分组在侧栏会话上操作
     try {
@@ -632,6 +653,9 @@
       const mask = $('#dlgMask');
       $('#dlgTitle').textContent = title;
       $('#dlgBody').textContent = body;
+      $('#dlgChoices').style.display = 'none'; $('#dlgChoices').innerHTML = '';
+      $('#dlgBtns').style.display = '';
+      $('#dlgInput').style.display = 'none';
       $('#dlgCancel').style.display = showCancel ? '' : 'none';
       mask.classList.add('show');
       const close = (val) => {
@@ -650,11 +674,43 @@
   }
   function uiConfirm(title, body) { return uiDialog(title, body, true); }
   function uiAlert(title, body) { return uiDialog(title, body, false); }
+  // 选择菜单：返回点击的序号，-1 为取消
+  function uiChoose(title, options) {
+    return new Promise(resolve => {
+      const mask = $('#dlgMask'), box = $('#dlgChoices');
+      $('#dlgTitle').textContent = title;
+      $('#dlgBody').textContent = '';
+      $('#dlgBtns').style.display = 'none';
+      $('#dlgInput').style.display = 'none';
+      box.innerHTML = ''; box.style.display = '';
+      let done = false;
+      const close = (val) => {
+        if (done) return; done = true;
+        mask.classList.remove('show');
+        box.style.display = 'none'; box.innerHTML = '';
+        $('#dlgBtns').style.display = '';
+        resolve(val);
+        if (input) { try { input.focus(); } catch (e) {} }
+      };
+      options.forEach((label, i) => {
+        const b = document.createElement('button'); b.textContent = label;
+        b.onclick = () => close(i);
+        box.appendChild(b);
+      });
+      const cancel = document.createElement('button'); cancel.textContent = '取消';
+      cancel.onclick = () => close(-1);
+      box.appendChild(cancel);
+      mask.onclick = (e) => { if (e.target === mask) close(-1); };
+      mask.classList.add('show');
+    });
+  }
   function uiPrompt(title, body, defaultValue) {
     return new Promise(resolve => {
       const mask = $('#dlgMask'), inp = $('#dlgInput');
       $('#dlgTitle').textContent = title;
       $('#dlgBody').textContent = body;
+      $('#dlgChoices').style.display = 'none'; $('#dlgChoices').innerHTML = '';
+      $('#dlgBtns').style.display = '';
       $('#dlgCancel').style.display = '';
       inp.style.display = ''; inp.value = defaultValue || '';
       mask.classList.add('show');

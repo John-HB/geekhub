@@ -545,13 +545,17 @@ function createAssistant(ctx) {
   let MAX_HISTORY = (ctx.getConfig && ctx.getConfig().historyLimit) || 400;
   // 恢复会话：sessions + 当前会话历史
   const sessions = new Map(); // id -> { name, history: [], ts }
+  let groups = ['默认'];      // 独立分组名列表（不再依赖会话存在）
   let activeSessionId = null;
   try {
     const ss = ctx.loadSessions && ctx.loadSessions();
+    if (ss && Array.isArray(ss.groups) && ss.groups.length) groups = ss.groups.slice();
     if (ss && Array.isArray(ss.sessions)) {
       for (const s of ss.sessions) {
         if (s && s.id) sessions.set(s.id, { name: s.name || '新会话', group: s.group || '默认', history: Array.isArray(s.history) ? s.history : [], ts: s.ts || Date.now() });
       }
+      // 兼容旧数据：把会话里出现但 groups 里没有的组名补进去
+      for (const s of sessions.values()) if (s.group && !groups.includes(s.group)) groups.push(s.group);
       activeSessionId = ss.activeId && sessions.has(ss.activeId) ? ss.activeId : null;
     }
     const h = ctx.loadHistory && ctx.loadHistory();
@@ -569,6 +573,7 @@ function createAssistant(ctx) {
   function persistSessions() {
     try {
       if (ctx.saveSessions) ctx.saveSessions({
+        groups,
         sessions: [...sessions.entries()].map(([id, s]) => ({ id, name: s.name, group: s.group || '默认', history: s.history.slice(-MAX_HISTORY), ts: s.ts })),
         activeId: activeSessionId
       });
@@ -1145,22 +1150,56 @@ ${cfg.systemPrompt || ''}`;
   function renameSession(id, name, group) {
     if (!sessions.has(id)) return { ok: false, error: '会话不存在' };
     sessions.get(id).name = String(name || '新会话').slice(0, 30);
-    if (group != null) sessions.get(id).group = String(group).slice(0, 20) || '默认';
+    if (group != null) {
+      const g = String(group).slice(0, 20) || '默认';
+      sessions.get(id).group = g;
+      if (!groups.includes(g)) groups.push(g);  // 自动登记新分组
+    }
     sessions.get(id).ts = Date.now();
     persistSessions();
     return { ok: true };
   }
-  // 重命名整个分组：把该组下所有会话改到新组名
+  // ===== 独立分组管理（分组是独立实体，不再依赖会话字段）=====
+  function listGroups() {
+    // 保证会话里用到的组都在列表里
+    for (const s of sessions.values()) if (s.group && !groups.includes(s.group)) groups.push(s.group);
+    const counts = {};
+    for (const s of sessions.values()) { const g = s.group || '默认'; counts[g] = (counts[g] || 0) + 1; }
+    return groups.slice().map(g => ({ name: g, count: counts[g] || 0 }));
+  }
+  function addGroup(name) {
+    const g = String(name || '').trim().slice(0, 20);
+    if (!g) return { ok: false, error: '分组名不能为空' };
+    if (groups.includes(g)) return { ok: false, error: '分组「' + g + '」已存在' };
+    if (g === '默认') return { ok: false, error: '「默认」是内置分组' };
+    groups.push(g); persistSessions();
+    return { ok: true, name: g };
+  }
+  // 重命名分组：只改 groups 列表 + 该组会话的 group 字段，绝不碰其他组
   function renameGroup(oldName, newName) {
     const oldG = String(oldName || '默认'), newG = String(newName || '').trim().slice(0, 20);
     if (!newG) return { ok: false, error: '分组名不能为空' };
     if (oldG === newG) return { ok: true, count: 0 };
+    if (oldG === '默认') return { ok: false, error: '内置分组「默认」不能改名' };
+    if (!groups.includes(oldG)) return { ok: false, error: '分组「' + oldG + '」不存在' };
+    if (groups.includes(newG)) return { ok: false, error: '分组「' + newG + '」已存在，不能重名' };
+    const idx = groups.indexOf(oldG); groups[idx] = newG;
     let count = 0;
-    for (const s of sessions.values()) {
-      if ((s.group || '默认') === oldG) { s.group = newG; count++; }
-    }
+    for (const s of sessions.values()) if ((s.group || '默认') === oldG) { s.group = newG; count++; }
     persistSessions();
     return { ok: true, count };
+  }
+  // 删除分组：该组会话移回「默认」，不删会话
+  function deleteGroup(name) {
+    const g = String(name || '');
+    if (g === '默认') return { ok: false, error: '内置分组「默认」不能删除' };
+    const idx = groups.indexOf(g);
+    if (idx < 0) return { ok: false, error: '分组不存在' };
+    groups.splice(idx, 1);
+    let moved = 0;
+    for (const s of sessions.values()) if ((s.group || '默认') === g) { s.group = '默认'; moved++; }
+    persistSessions();
+    return { ok: true, moved };
   }
   function deleteSession(id) {
     if (!sessions.has(id)) return { ok: false, error: '会话不存在' };
@@ -1219,7 +1258,7 @@ ${cfg.systemPrompt || ''}`;
   }
 
   return { chat, chatStream, clearHistory, getHistory, setHistoryLimit, testConfig, listModels, TOOLS,
-    listSessions, newSession, switchSession, renameSession, renameGroup, deleteSession, currentSession,
+    listSessions, newSession, switchSession, renameSession, listGroups, addGroup, renameGroup, deleteGroup, deleteSession, currentSession,
     getContextStats, compressHistory };
 }
 

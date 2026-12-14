@@ -1,6 +1,6 @@
 {
-  "version": "1.2.14",
+  "version": "1.2.15",
   "name": "GeekHub",
-  "notes": "右键一键更新功能",
+  "notes": "分组独立管理+修复误改组名",
   "commit": ""
 }
