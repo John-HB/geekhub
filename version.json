@@ -1,6 +1,6 @@
 {
-  "version": "1.2.8",
+  "version": "1.2.9",
   "name": "GeekHub",
-  "notes": "紧急修复：热更新把618个模型文件当代码下载导致卡死；安装包改回非asar保证热更新可写入",
+  "notes": "工具详情Markdown渲染修复",
   "commit": ""
 }

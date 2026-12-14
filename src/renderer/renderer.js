@@ -18,7 +18,16 @@ function escapeHtml(s) {
 }
 function renderMarkdown(src) {
   if (!src) return '<p style="color:var(--muted)">（暂无使用说明）</p>';
-  const lines = escapeHtml(src).split(/\r?\n/);
+  // 剥离 YAML frontmatter（--- 包裹的元数据头），不展示给用户
+  let text = String(src).replace(/^\s*---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n?/, '');
+  // 优先用 marked.js 渲染（工具说明是完整 Markdown：标题/列表/表格/代码块）
+  if (window.marked && typeof window.marked.parse === 'function') {
+    try {
+      window.marked.setOptions({ gfm: true, breaks: true });
+      return window.marked.parse(text);
+    } catch (e) { /* 回退到下面的简易解析器 */ }
+  }
+  const lines = escapeHtml(text).split(/\r?\n/);
   let out = '', inCode = false, inUl = false, inOl = false, inTable = false;
   const closeLists = () => {
     if (inUl) { out += '</ul>'; inUl = false; }
