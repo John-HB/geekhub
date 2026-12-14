@@ -1361,14 +1361,14 @@ function showToolPreview(title, md) {
     modal.innerHTML = `<div style="background:var(--panel);border:1px solid var(--border);border-radius:14px;width:min(700px,90vw);max-height:80vh;display:flex;flex-direction:column">
       <div style="padding:14px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center">
         <b id="tp-title" style="flex:1"></b><button id="tp-close" style="background:none;border:none;color:var(--text);font-size:20px;cursor:pointer">×</button>
-      </div><pre id="tp-body" style="padding:20px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.6;color:var(--text);margin:0"></pre>
+      </div><div id="tp-body" class="markdown-body" style="padding:20px 24px 32px;overflow:auto"></div>
     </div>`;
     document.body.appendChild(modal);
     modal.querySelector('#tp-close').onclick = () => modal.style.display = 'none';
     modal.onclick = (e) => { if (e.target === modal) modal.style.display = 'none'; };
   }
   modal.querySelector('#tp-title').textContent = title;
-  modal.querySelector('#tp-body').textContent = md || '（无说明）';
+  modal.querySelector('#tp-body').innerHTML = renderMarkdown(md);
   modal.style.display = 'flex';
 }
 

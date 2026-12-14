@@ -1,6 +1,6 @@
 {
-  "version": "1.2.9",
+  "version": "1.2.10",
   "name": "GeekHub",
-  "notes": "工具详情Markdown渲染修复",
+  "notes": "修复工具市场预览弹窗Markdown渲染",
   "commit": ""
 }
