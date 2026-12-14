@@ -42,6 +42,7 @@
   .sessions .s-head button{flex:1;padding:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:6px;font-size:12px;cursor:pointer}
   .sessions .s-head button:hover{border-color:var(--accent);color:var(--accent)}
   .sessions .s-list{flex:1;overflow-y:auto;padding:8px}
+  .s-group{padding:8px 10px 4px;font-size:11px;color:var(--muted);font-weight:600;letter-spacing:.5px}
   .s-item{padding:9px 10px;border-radius:8px;cursor:pointer;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;margin-bottom:2px}
   .s-item:hover{background:var(--accent-soft);color:var(--text)}
   .s-item.active{background:var(--accent-soft);color:var(--accent)}
@@ -353,6 +354,7 @@
   <div class="dlg">
     <h3 id="dlgTitle">提示</h3>
     <div class="dlg-body" id="dlgBody"></div>
+    <input id="dlgInput" style="display:none;width:100%;margin-top:12px;padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-family:inherit;font-size:13px" />
     <div class="dlg-btns">
       <button id="dlgCancel">取消</button>
       <button id="dlgOk" class="primary">确定</button>

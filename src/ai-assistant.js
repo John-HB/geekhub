@@ -550,7 +550,7 @@ function createAssistant(ctx) {
     const ss = ctx.loadSessions && ctx.loadSessions();
     if (ss && Array.isArray(ss.sessions)) {
       for (const s of ss.sessions) {
-        if (s && s.id) sessions.set(s.id, { name: s.name || '新会话', history: Array.isArray(s.history) ? s.history : [], ts: s.ts || Date.now() });
+        if (s && s.id) sessions.set(s.id, { name: s.name || '新会话', group: s.group || '默认', history: Array.isArray(s.history) ? s.history : [], ts: s.ts || Date.now() });
       }
       activeSessionId = ss.activeId && sessions.has(ss.activeId) ? ss.activeId : null;
     }
@@ -569,7 +569,7 @@ function createAssistant(ctx) {
   function persistSessions() {
     try {
       if (ctx.saveSessions) ctx.saveSessions({
-        sessions: [...sessions.entries()].map(([id, s]) => ({ id, name: s.name, history: s.history.slice(-MAX_HISTORY), ts: s.ts })),
+        sessions: [...sessions.entries()].map(([id, s]) => ({ id, name: s.name, group: s.group || '默认', history: s.history.slice(-MAX_HISTORY), ts: s.ts })),
         activeId: activeSessionId
       });
     } catch (e) {}
@@ -1116,7 +1116,22 @@ ${cfg.systemPrompt || ''}`;
   }
   function listSessions() {
     syncSession();  // 先把当前对话存进会话，再列
-    return [...sessions.entries()].map(([id, s]) => ({ id, name: s.name, count: s.history.length, ts: s.ts }));
+    return [...sessions.entries()].map(([id, s]) => ({ id, name: s.name, group: s.group || '默认', count: s.history.length, ts: s.ts }))
+      .sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  }
+  // 真正新建会话（不是清空当前）：先把当前对话存好，再建空会话并切过去
+  function newSession(name, group) {
+    syncSession();  // 保存当前会话内容，避免丢失
+    const id = 's' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+    sessions.set(id, {
+      name: String(name || '新会话').slice(0, 30) || '新会话',
+      group: String(group || '默认').slice(0, 20) || '默认',
+      history: [], ts: Date.now()
+    });
+    activeSessionId = id;
+    history.length = 0;
+    persistHistory(); persistSessions();
+    return { ok: true, id, history: [] };
   }
   function switchSession(id) {
     if (!sessions.has(id)) return { ok: false, error: '会话不存在' };
@@ -1127,9 +1142,11 @@ ${cfg.systemPrompt || ''}`;
     persistHistory(); persistSessions();
     return { ok: true, history: history.slice() };
   }
-  function renameSession(id, name) {
+  function renameSession(id, name, group) {
     if (!sessions.has(id)) return { ok: false, error: '会话不存在' };
     sessions.get(id).name = String(name || '新会话').slice(0, 30);
+    if (group != null) sessions.get(id).group = String(group).slice(0, 20) || '默认';
+    sessions.get(id).ts = Date.now();
     persistSessions();
     return { ok: true };
   }
@@ -1190,7 +1207,7 @@ ${cfg.systemPrompt || ''}`;
   }
 
   return { chat, chatStream, clearHistory, getHistory, setHistoryLimit, testConfig, listModels, TOOLS,
-    listSessions, switchSession, renameSession, deleteSession, currentSession,
+    listSessions, newSession, switchSession, renameSession, deleteSession, currentSession,
     getContextStats, compressHistory };
 }
 

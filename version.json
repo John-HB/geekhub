@@ -1,6 +1,6 @@
 {
-  "version": "1.2.11",
+  "version": "1.2.12",
   "name": "GeekHub",
-  "notes": "修复上下文压缩后输入框不能输入",
+  "notes": "AI助手多会话隔离与分组",
   "commit": ""
 }

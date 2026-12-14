@@ -186,35 +186,72 @@
   }
 
   // ===== 会话管理 =====
+  let currentSessionId = null;
   async function renderSessions() {
     let list = [];
     try { list = (await window.api.aiSessions()) || []; } catch (e) {}
     const el = $('#sessionList');
     el.innerHTML = '';
-    list.forEach(s => {
-      const div = document.createElement('div');
-      div.className = 's-item';
-      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = s.name;
-      const del = document.createElement('span'); del.className = 'del'; del.textContent = '✕';
-      del.onclick = async (ev) => { ev.stopPropagation(); await window.api.aiSessionDel(s.id); renderSessions(); };
-      div.appendChild(nm); div.appendChild(del);
-      div.onclick = async () => {
-        await window.api.aiSessionSwitch(s.id);
-        const r = await window.api.aiSessionSwitch(s.id);
-        msgs.innerHTML = '';
-        (r.history || []).forEach(h => addMsg(h.role === 'user' ? 'user' : 'assistant', h.content));
-        document.querySelectorAll('.s-item').forEach(x => x.classList.remove('active'));
-        div.classList.add('active');
-      };
-      el.appendChild(div);
+    // 按分组归类（WorkBuddy 风格）
+    const groups = {};
+    list.forEach(s => { const g = s.group || '默认'; (groups[g] = groups[g] || []).push(s); });
+    Object.keys(groups).forEach(g => {
+      const gh = document.createElement('div');
+      gh.className = 's-group'; gh.textContent = '▾ ' + g;
+      el.appendChild(gh);
+      groups[g].forEach(s => {
+        const div = document.createElement('div');
+        div.className = 's-item' + (s.id === currentSessionId ? ' active' : '');
+        const nm = document.createElement('span'); nm.className = 'nm';
+        nm.textContent = s.name + (s.count ? ' (' + s.count + ')' : '');
+        const edit = document.createElement('span'); edit.className = 'del edit'; edit.textContent = '✎';
+        edit.title = '重命名/改分组';
+        edit.onclick = async (ev) => {
+          ev.stopPropagation();
+          const val = await uiPrompt('重命名会话 / 改分组',
+            '当前：' + (s.group || '默认') + '/' + s.name + '\n\n填「组名/会话名」可同时改分组和名称，如：工作/周报讨论',
+            s.name);
+          if (!val) return;
+          const parts = val.split('/');
+          const newName = parts.length > 1 ? parts.slice(1).join('/') : val;
+          const newGroup = parts.length > 1 ? parts[0] : (s.group || '默认');
+          await window.api.aiSessionRename(s.id, newName, newGroup);
+          renderSessions();
+        };
+        const del = document.createElement('span'); del.className = 'del'; del.textContent = '✕';
+        del.onclick = async (ev) => {
+          ev.stopPropagation();
+          if (!await uiConfirm('删除会话', '确定删除「' + s.name + '」？此操作不可恢复。')) return;
+          await window.api.aiSessionDel(s.id);
+          if (currentSessionId === s.id) { msgs.innerHTML = ''; currentSessionId = null; }
+          renderSessions();
+        };
+        div.appendChild(nm); div.appendChild(del);
+        div.onclick = async () => {
+          const r = await window.api.aiSessionSwitch(s.id);  // 只调一次
+          if (!r.ok) return;
+          currentSessionId = s.id;
+          msgs.innerHTML = '';
+          (r.history || []).forEach(h => addMsg(h.role === 'user' ? 'user' : 'assistant', h.content));
+          document.querySelectorAll('.s-item').forEach(x => x.classList.remove('active'));
+          div.classList.add('active');
+        };
+        el.appendChild(div);
+      });
     });
   }
   $('#btnToggleSession').onclick = () => { $('#sessions').classList.toggle('open'); };
   $('#btnNewSession').onclick = async () => {
-    await window.api.aiClear();
-    msgs.innerHTML = '';
-    addMsg('assistant', '新会话开始，有什么可以帮你的？');
-    renderSessions();
+    // 真新建会话（不再清空当前）。默认归到「默认」组；重命名/改分组在侧栏会话上操作
+    try {
+      const r = await window.api.aiSessionNew('新会话 ' + new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }), '默认');
+      currentSessionId = r.id;
+      msgs.innerHTML = '';
+      addMsg('assistant', '新会话开始，有什么可以帮你的？');
+      renderSessions();
+      $('#sessions').classList.add('open');
+      if (input) input.focus();
+    } catch (e) { await uiAlert('新建会话失败', e.message); }
   };
 
   // ===== 记忆管理 =====
@@ -576,6 +613,7 @@
       mask.classList.add('show');
       const close = (val) => {
         mask.classList.remove('show');
+        $('#dlgInput').style.display = 'none';
         $('#dlgOk').onclick = null; $('#dlgCancel').onclick = null;
         mask.onclick = null;
         resolve(val);
@@ -587,8 +625,29 @@
       mask.onclick = (e) => { if (e.target === mask) close(false); };
     });
   }
-  const uiConfirm = (title, body) => uiDialog(title, body, true);
-  const uiAlert = (title, body) => uiDialog(title, body, false);
+  function uiConfirm(title, body) { return uiDialog(title, body, true); }
+  function uiAlert(title, body) { return uiDialog(title, body, false); }
+  function uiPrompt(title, body, defaultValue) {
+    return new Promise(resolve => {
+      const mask = $('#dlgMask'), inp = $('#dlgInput');
+      $('#dlgTitle').textContent = title;
+      $('#dlgBody').textContent = body;
+      $('#dlgCancel').style.display = '';
+      inp.style.display = ''; inp.value = defaultValue || '';
+      mask.classList.add('show');
+      inp.focus(); inp.select();
+      const done = (val) => {
+        mask.classList.remove('show');
+        inp.style.display = 'none';
+        $('#dlgOk').onclick = null; $('#dlgCancel').onclick = null; mask.onclick = null;
+        if (input) { try { input.focus(); } catch (e) {} }
+        resolve(val);
+      };
+      $('#dlgOk').onclick = () => done(inp.value.trim());
+      $('#dlgCancel').onclick = () => done('');
+      mask.onclick = (e) => { if (e.target === mask) done(''); };
+    });
+  }
 
   if ($('#ctxStat')) $('#ctxStat').onclick = async () => {
     try {
@@ -612,6 +671,7 @@
   refreshCtxStat();
   updateStatus();
   renderQuick();
-  renderSessions();
+  if (window.api.aiSessionCurrent) window.api.aiSessionCurrent().then(r => { currentSessionId = r && r.id; renderSessions(); }).catch(() => renderSessions());
+  else renderSessions();
   addMsg('assistant', '嗨！我是你的桌面助手 🤖\n我能陪你聊天、查电脑状态、打开工具、记住你说的话。\n\n现在我还能：调音量、锁屏、设提醒、记待办、读写剪贴板、查磁盘/网络、打开网址/文件夹、搜索网页、生成密码、单位换算、随机决策、生成二维码、文本处理、屏幕取色、番茄钟、汇率换算…… 点下方快捷指令试试～\n\n遇到问题可以「记一个问题」存进📖速查本，下次问「之前那个XX问题」我直接帮你查出来。\n\n第一次使用点右上角「设置」填一下 AI 接口。');
 })();
