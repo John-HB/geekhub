@@ -109,6 +109,22 @@ function loadSettings() {
     if (Array.isArray(s.aiConfigs)) aiConfigs = s.aiConfigs;
     if (Array.isArray(s.aiHistory)) aiHistory = s.aiHistory;
     if (s.aiSessionsSaved && typeof s.aiSessionsSaved === 'object') aiSessionsSaved = s.aiSessionsSaved;
+    // 会话丢失防护：仅当主文件损坏、缺少 aiSessionsSaved 字段（异常）时才从 .autobak 恢复
+    // 用户主动删除会话是合法操作，主文件仍有该字段，不会被误恢复
+    try {
+      const hasField = Object.prototype.hasOwnProperty.call(s, 'aiSessionsSaved');
+      if (!hasField || !s.aiSessionsSaved) {
+        const bakPath = SETTINGS + '.autobak';
+        if (fs.existsSync(bakPath)) {
+          const b = JSON.parse(fs.readFileSync(bakPath, 'utf-8'));
+          if (b && b.aiSessionsSaved && Array.isArray(b.aiSessionsSaved.sessions) && b.aiSessionsSaved.sessions.length) {
+            aiSessionsSaved = b.aiSessionsSaved;
+            if (Array.isArray(b.aiHistory) && (!Array.isArray(aiHistory) || !aiHistory.length)) aiHistory = b.aiHistory;
+            try { console.log('[GeekHub] 主设置缺失会话字段，已从自动备份恢复 ' + b.aiSessionsSaved.sessions.length + ' 个会话'); } catch (e) {}
+          }
+        }
+      }
+    } catch (e) {}
     if (s.aiMemory && typeof s.aiMemory === 'object') aiMemory = s.aiMemory;
     if (Array.isArray(s.todos)) todos = s.todos.filter(t => t && t.text);
     if (s.gameState && typeof s.gameState === 'object') {
@@ -167,7 +183,22 @@ function loadSettings() {
     if (phys.follow) phys.mode = 'follow';
   } catch (e) {}
 }
+// 设置备份：保留最后一份「有会话数据」的快照，主文件会话异常清空时可恢复
+// 注意：用户主动删光会话是合法操作，此时也会写备份，但恢复只有当主文件"损坏/无会话字段"时才触发
+let _lastGoodSessions = null;
+function backupSettings() {
+  try {
+    const ss = aiSessionsSaved;
+    if (!ss || !Array.isArray(ss.sessions)) return;
+    // 记住最后一次含会话的快照（内存态）
+    if (ss.sessions.length > 0) {
+      _lastGoodSessions = JSON.parse(JSON.stringify(ss));
+      fs.writeFileSync(SETTINGS + '.autobak', JSON.stringify({ aiSessionsSaved: _lastGoodSessions, aiHistory }));
+    }
+  } catch (e) {}
+}
 function saveSettings() {
+  try { backupSettings(); } catch (e) {}
   try { fs.writeFileSync(SETTINGS, JSON.stringify({
     petTheme, uiTheme, petMode, live2dModel, live2dSize, followSpeed, eyeSpeed,
     followMouse: phys.follow, favorites, switchGroups, switchGroup, petRunMode,
@@ -4530,7 +4561,7 @@ ipcMain.handle('ai-chat-stream', (e, text) => {
     }
     try {
       stream = ai.chatStream(
-        { model: aiConfig.model, messages: [{ role: 'user', content: String(text) }], temperature: 0.7 },
+        { model: aiConfig.model, messages: [{ role: 'user', content: Array.isArray(text) ? text : String(text) }], temperature: 0.7 },
         (delta) => { if (!aborted) { fullSoFar += delta; wc.send('ai-stream-delta', delta); } },
         (full) => { if (!aborted) done(full || fullSoFar, 'ai-stream-done'); },
         (err) => { if (!aborted) done('😵 ' + (err.message || err), 'ai-stream-error'); },
@@ -4588,6 +4619,22 @@ ipcMain.handle('ai-memory-del', (e, k) => { delete aiMemory[k]; saveSettings(); 
 ipcMain.handle('ai-sessions', () => ai.listSessions());
 ipcMain.handle('ai-session-new', (e, name, group) => ai.newSession(name, group));
 ipcMain.handle('ai-session-current', () => ({ id: ai.currentSession() }));
+// 从自动备份恢复会话（用户手动触发）
+ipcMain.handle('ai-restore-backup', () => {
+  try {
+    const bakPath = SETTINGS + '.autobak';
+    if (!fs.existsSync(bakPath)) return { ok: false, error: '没有找到会话备份（还没有产生过备份）' };
+    const b = JSON.parse(fs.readFileSync(bakPath, 'utf-8'));
+    const bs = b && b.aiSessionsSaved;
+    if (!bs || !Array.isArray(bs.sessions) || !bs.sessions.length) return { ok: false, error: '备份里没有会话数据' };
+    aiSessionsSaved = bs;
+    if (Array.isArray(b.aiHistory) && b.aiHistory.length) aiHistory = b.aiHistory;
+    saveSettings();
+    // 会话在 ai 实例内存里，需重启才能加载恢复的数据
+    setTimeout(() => { try { app.relaunch(); app.exit(0); } catch (e) {} }, 600);
+    return { ok: true, count: bs.sessions.length };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
 ipcMain.handle('ai-group-list', () => ai.listGroups());
 ipcMain.handle('ai-group-add', (e, name) => ai.addGroup(name));
 ipcMain.handle('ai-group-rename', (e, oldName, newName) => ai.renameGroup(oldName, newName));

@@ -1,6 +1,6 @@
 {
-  "version": "1.2.15",
+  "version": "1.2.16",
   "name": "GeekHub",
-  "notes": "分组独立管理+修复误改组名",
+  "notes": "会话图片对话+丢失防护",
   "commit": ""
 }

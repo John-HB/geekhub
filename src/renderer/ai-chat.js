@@ -18,7 +18,18 @@
     div.className = 'msg' + (role === 'user' ? ' me' : '');
     const av = document.createElement('div'); av.className = 'avatar'; av.textContent = role === 'user' ? '我' : '🤖';
     const bubble = document.createElement('div'); bubble.className = 'bubble' + (err ? ' err' : '');
-    bubble.textContent = text;
+    // 多模态 content（含 image_url）→ 渲染图片 + 文字
+    if (Array.isArray(text)) {
+      let txt = '';
+      for (const part of text) {
+        if (part.type === 'text') txt += part.text || '';
+        else if (part.type === 'image_url') {
+          const url = part.image_url && part.image_url.url;
+          if (url) { const img = document.createElement('img'); img.className = 'msgimg'; img.src = url; img.onclick = () => window.open(url); bubble.appendChild(img); }
+        }
+      }
+      if (txt) { const span = document.createElement('div'); span.className = 'imgtext'; span.textContent = txt; bubble.appendChild(span); }
+    } else bubble.textContent = text;
     div.appendChild(av); div.appendChild(bubble);
     msgs.appendChild(div);
     msgs.scrollTop = msgs.scrollHeight;
@@ -53,12 +64,70 @@
     } catch (e) { statusEl.textContent = '未配置 · 点设置填写 API'; }
   }
 
+  // ===== 图片附件（选择 / 粘贴 → base64）=====
+  let pendingImages = [];   // [{url:'data:image/...;base64,...', name}]
+  function renderAttachPreview() {
+    const box = $('#attachPreview'); if (!box) return;
+    box.innerHTML = '';
+    pendingImages.forEach((im, i) => {
+      const d = document.createElement('div'); d.className = 'thumb';
+      const img = document.createElement('img'); img.src = im.url; img.title = im.name || '';
+      const rm = document.createElement('span'); rm.className = 'rm'; rm.textContent = '✕';
+      rm.onclick = () => { pendingImages.splice(i, 1); renderAttachPreview(); };
+      d.appendChild(img); d.appendChild(rm); box.appendChild(d);
+    });
+    box.classList.toggle('show', pendingImages.length > 0);
+  }
+  function fileToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve({ url: r.result, name: file.name || '图片' });
+      r.onerror = reject;
+      r.readAsDataURL(file);
+    });
+  }
+  async function addImages(files) {
+    const imgs = [...files].filter(f => f.type && f.type.startsWith('image/'));
+    if (!imgs.length) return;
+    // 限制 5 张、每张 5MB，避免撑爆上下文
+    for (const f of imgs) {
+      if (pendingImages.length >= 5) break;
+      if (f.size > 5 * 1024 * 1024) { await uiAlert('图片过大', '「' + (f.name || '图片') + '」超过 5MB，已跳过。'); continue; }
+      try { pendingImages.push(await fileToDataUrl(f)); } catch (e) {}
+    }
+    renderAttachPreview();
+    if (input) input.focus();
+  }
+  if ($('#btnAttach') && $('#fileInput')) {
+    $('#btnAttach').onclick = () => $('#fileInput').click();
+    $('#fileInput').onchange = (e) => { addImages(e.target.files); e.target.value = ''; };
+  }
+  // Ctrl+V 粘贴图片
+  document.addEventListener('paste', (e) => {
+    const items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    const files = [];
+    for (const it of items) if (it.kind === 'file' && it.type.startsWith('image/')) { const f = it.getAsFile(); if (f) files.push(f); }
+    if (files.length) { e.preventDefault(); addImages(files); }
+  });
+
   // ===== 发送（支持流式） =====
   async function send(text, isRegen) {
     if (busy) return;
-    if (!text) { text = input.value.trim(); if (!text) return; input.value = ''; }
+    const hasImages = pendingImages.length > 0;
+    if (!text) { text = input.value.trim(); if (!text && !hasImages) return; input.value = ''; }
     lastUserText = text;
-    if (!isRegen) addMsg('user', text);
+    // 组装多模态 content：文字 + 图片
+    let payloadText = text;
+    if (hasImages) {
+      pendingImages.forEach(im => { lastUserText += ' [图片:' + (im.name || 'image') + ']'; });
+      const parts = [];
+      if (text) parts.push({ type: 'text', text });
+      pendingImages.forEach(im => parts.push({ type: 'image_url', image_url: { url: im.url } }));
+      payloadText = parts;
+      pendingImages = []; renderAttachPreview();
+    }
+    if (!isRegen) addMsg('user', payloadText);
     busy = true; sendBtn.disabled = true; sendBtn.textContent = '停止';
     sendBtn.classList.add('stop');
     const m = addAssistantMsg();
@@ -113,13 +182,13 @@
       window.api.onStreamError(onErr);
       if (window.api.onStreamProgress) window.api.onStreamProgress((p) => { if (p && p.text) showProgress(p.text); });
       try {
-        await window.api.aiChatStream(text);
+        await window.api.aiChatStream(payloadText);
       } catch (e) { /* 已由事件处理 */ }
     } else {
       // 回退普通模式
       m.bubble.textContent = '思考中…'; m.bubble.classList.add('typing');
       try {
-        const r = await window.api.aiChat(text);
+        const r = await window.api.aiChat(payloadText);
         m.bubble.classList.remove('typing');
         if (r.ok) { m.bubble.textContent = r.answer; full = r.answer; }
         else { m.bubble.textContent = '😵 ' + (r.error || '出错了'); m.bubble.classList.add('err'); }
@@ -278,6 +347,14 @@
     });
   }
   $('#btnToggleSession').onclick = () => { $('#sessions').classList.toggle('open'); };
+  if ($('#btnRestore')) $('#btnRestore').onclick = async () => {
+    const ok = await uiConfirm('恢复会话备份',
+      '从最近的自动备份恢复会话？\n\n当前会话会被备份里的版本替换，恢复后软件会自动重启。确定继续？');
+    if (!ok) return;
+    const r = await window.api.aiRestoreBackup();
+    if (r.ok) await uiAlert('正在恢复', '已从备份恢复 ' + r.count + ' 个会话，软件即将重启…');
+    else await uiAlert('恢复失败', r.error || '未知原因');
+  };
   $('#btnNewGroup').onclick = async () => {
     const name = await uiPrompt('新建分组', '输入新分组名称（建好后可把会话移动进来）：', '新分组');
     if (!name) return;

@@ -696,9 +696,11 @@ function createAssistant(ctx) {
     try { base = parseBaseUrl(cfg.baseUrl); } catch (e) { onError(e); return { abort() {} }; }
     if (!base) { onError(new Error('API 地址格式不对')); return { abort() {} }; }
     const path = buildEndpointPath(base, '/chat/completions');
-    const userText = (payload.messages && payload.messages[0] && payload.messages[0].content) || '';
+    const userContent = (payload.messages && payload.messages[0] && payload.messages[0].content) || '';
+    // 支持多模态 content（数组含 text/image_url），保持原样不 String() 以免丢失图片
+    const normalizedContent = Array.isArray(userContent) ? userContent : String(userContent);
     const historyStart = history.length;
-    history.push({ role: 'user', content: String(userText) });
+    history.push({ role: 'user', content: normalizedContent });
     if (history.length > MAX_HISTORY) history.splice(0, history.length - MAX_HISTORY);
     persistHistory();
     // 完整 messages：system + 历史（和 chat() 一致，工具/人设/排查本逻辑才生效）
@@ -966,11 +968,12 @@ ${cfg.systemPrompt || ''}`;
 
   // 主对话入口
   async function chat(userText) {
-    if (!userText || !String(userText).trim()) return { ok: false, error: '说点什么吧～' };
+    const multimodal = Array.isArray(userText);
+    if (!userText || (!multimodal && !String(userText).trim())) return { ok: false, error: '说点什么吧～' };
     const cfg = ctx.getConfig();
     // 快照本轮开始前的历史长度，出错时回滚到这一点，避免半截工具调用污染后续对话
     const histStart = history.length;
-    history.push({ role: 'user', content: String(userText) });
+    history.push({ role: 'user', content: multimodal ? userText : String(userText) });
     if (history.length > MAX_HISTORY) history.splice(0, history.length - MAX_HISTORY);
     persistHistory();
 
