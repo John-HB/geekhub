@@ -1,6 +1,6 @@
 {
-  "version": "1.2.17",
+  "version": "1.2.18",
   "name": "GeekHub",
-  "notes": "修复历史会话不显示+快捷栏隐藏",
+  "notes": "真正修复会话丢数据+分组折叠",
   "commit": ""
 }

@@ -588,9 +588,15 @@ function createAssistant(ctx) {
   function persistHistory() {
     try {
       if (ctx.saveHistory) ctx.saveHistory(history.slice(-MAX_HISTORY));
-      // 同时把当前对话同步回会话（函数声明提升，syncSession 可用）
-      if (typeof syncSession === 'function' && activeSessionId && sessions.has(activeSessionId)) {
+      // 【关键】把当前对话同步回会话并【立即落盘】
+      // 之前只改内存没写盘，导致会话历史从不持久化——这是反复丢对话的真正原因
+      if (activeSessionId && sessions.has(activeSessionId)) {
         sessions.get(activeSessionId).history = history.slice(-MAX_HISTORY);
+        if (ctx.saveSessions) ctx.saveSessions({
+          groups,
+          sessions: [...sessions.entries()].map(([id, s]) => ({ id, name: s.name, group: s.group || '默认', history: s.history.slice(-MAX_HISTORY), ts: s.ts })),
+          activeId: activeSessionId
+        });
       }
     } catch (e) {}
   }

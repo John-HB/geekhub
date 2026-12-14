@@ -263,6 +263,7 @@
 
   // ===== 会话管理 =====
   let currentSessionId = null;
+  const collapsedGroups = new Set();  // 折叠的分组名
   async function renderSessions() {
     let list = [];
     try { list = (await window.api.aiSessions()) || []; } catch (e) {}
@@ -277,9 +278,14 @@
     const allGroups = [...new Set([...groupList, ...Object.keys(groups)])];
     if (!allGroups.includes('默认')) allGroups.unshift('默认');
     allGroups.forEach(g => {
+      const collapsed = collapsedGroups.has(g);
       const gh = document.createElement('div');
-      gh.className = 's-group';
-      const gt = document.createElement('span'); gt.textContent = '▾ ' + g + (groups[g] ? ' (' + groups[g].length + ')' : '');
+      gh.className = 's-group' + (collapsed ? ' collapsed' : '');
+      const gt = document.createElement('span'); gt.className = 'g-label';
+      gt.textContent = (collapsed ? '▸ ' : '▾ ') + g + (groups[g] ? ' (' + groups[g].length + ')' : '');
+      gt.title = collapsed ? '点击展开分组' : '点击折叠分组';
+      // 点分组标题：折叠/展开
+      gt.onclick = () => { if (collapsedGroups.has(g)) collapsedGroups.delete(g); else collapsedGroups.add(g); renderSessions(); };
       gh.appendChild(gt);
       // 分组操作按钮：右键/点击小按钮弹出明确菜单（改名、删除）——只在非默认组显示
       if (g !== '默认') {
@@ -303,6 +309,7 @@
         gh.appendChild(gEdit);
       }
       el.appendChild(gh);
+      if (collapsed) return;  // 折叠：不渲染该组会话项
       (groups[g] || []).forEach(s => {
         const div = document.createElement('div');
         div.className = 's-item' + (s.id === currentSessionId ? ' active' : '');

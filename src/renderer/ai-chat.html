@@ -44,6 +44,9 @@
   .sessions .s-head button:hover{border-color:var(--accent);color:var(--accent)}
   .sessions .s-list{flex:1;overflow-y:auto;padding:8px}
   .s-group{padding:8px 8px 4px 10px;font-size:11px;color:var(--muted);font-weight:600;letter-spacing:.5px;display:flex;align-items:center;gap:6px}
+  .s-group .g-label{cursor:pointer;flex:1;user-select:none}
+  .s-group .g-label:hover{color:var(--accent)}
+  .s-group.collapsed .g-label{opacity:.75}
   .s-group .g-edit{margin-left:auto;cursor:pointer;font-size:12px;opacity:.6;padding:0 3px}
   .s-group .g-edit:hover{opacity:1;color:var(--accent)}
   .s-item{padding:9px 10px;border-radius:8px;cursor:pointer;font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;margin-bottom:2px}
