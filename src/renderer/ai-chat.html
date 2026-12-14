@@ -100,6 +100,7 @@
   .cursor{display:inline-block;width:2px;height:14px;background:var(--accent);margin-left:2px;animation:blink 1s infinite;vertical-align:text-bottom}
   @keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
   /* 快捷指令栏：默认只显示常用的几个，末尾箭头展开/收起，无横向滚动条 */
+  .hidden{display:none!important}
   .quickbar{display:flex;gap:8px;padding:12px 24px;flex-shrink:0;flex-wrap:wrap;align-items:center}
   .quickbar button{flex-shrink:0;padding:6px 13px;border:1px solid var(--border);background:var(--bg);color:var(--muted);border-radius:16px;font-size:12px;cursor:pointer;white-space:nowrap;transition:all .15s}
   .quickbar button:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
@@ -242,9 +243,10 @@
       </div>
     </div>
     <div class="msgs" id="msgs"></div>
-    <div class="quickbar" id="quickbar"></div>
+    <div class="quickbar hidden" id="quickbar"></div>
     <div class="attach-preview" id="attachPreview"></div>
     <div class="inputbar">
+      <button id="btnQuickToggle" class="attach-btn" title="显示/隐藏快捷指令">⚡</button>
       <button id="btnAttach" class="attach-btn" title="添加图片（也可直接 Ctrl+V 粘贴）">📎</button>
       <textarea id="input" placeholder="跟助手说点什么…（Enter 发送，Shift+Enter 换行，可粘贴图片）"></textarea>
       <button id="btnSend">发送</button>

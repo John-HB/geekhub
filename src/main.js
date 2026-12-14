@@ -4616,6 +4616,7 @@ ipcMain.handle('ai-context-compress', (e, keepRecent) => ai.compressHistory(keep
 ipcMain.handle('ai-memory', () => aiMemory);
 ipcMain.handle('ai-memory-set', (e, k, v) => { aiMemory[k] = v; saveSettings(); return { ok: true }; });
 ipcMain.handle('ai-memory-del', (e, k) => { delete aiMemory[k]; saveSettings(); return { ok: true }; });
+ipcMain.handle('ai-history', () => ai.getHistory());
 ipcMain.handle('ai-sessions', () => ai.listSessions());
 ipcMain.handle('ai-session-new', (e, name, group) => ai.newSession(name, group));
 ipcMain.handle('ai-session-current', () => ({ id: ai.currentSession() }));

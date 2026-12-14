@@ -254,6 +254,13 @@
     }
   }
 
+  // 快捷指令栏显示/隐藏（默认隐藏，点 ⚡ 展开）
+  if ($('#btnQuickToggle')) $('#btnQuickToggle').onclick = () => {
+    const qb = $('#quickbar');
+    qb.classList.toggle('hidden');
+    if (!qb.classList.contains('hidden')) renderQuick();
+  };
+
   // ===== 会话管理 =====
   let currentSessionId = null;
   async function renderSessions() {
@@ -827,7 +834,18 @@
   refreshCtxStat();
   updateStatus();
   renderQuick();
-  if (window.api.aiSessionCurrent) window.api.aiSessionCurrent().then(r => { currentSessionId = r && r.id; renderSessions(); }).catch(() => renderSessions());
-  else renderSessions();
-  addMsg('assistant', '嗨！我是你的桌面助手 🤖\n我能陪你聊天、查电脑状态、打开工具、记住你说的话。\n\n现在我还能：调音量、锁屏、设提醒、记待办、读写剪贴板、查磁盘/网络、打开网址/文件夹、搜索网页、生成密码、单位换算、随机决策、生成二维码、文本处理、屏幕取色、番茄钟、汇率换算…… 点下方快捷指令试试～\n\n遇到问题可以「记一个问题」存进📖速查本，下次问「之前那个XX问题」我直接帮你查出来。\n\n第一次使用点右上角「设置」填一下 AI 接口。');
+  (async () => {
+    let hist = [];
+    try { hist = (await window.api.aiHistory()) || []; } catch (e) {}
+    let curId = null;
+    try { const r = await window.api.aiSessionCurrent(); curId = r && r.id; } catch (e) {}
+    currentSessionId = curId;
+    if (hist.length) {
+      // 恢复历史对话（含图片消息）
+      hist.forEach(h => addMsg(h.role === 'user' ? 'user' : 'assistant', h.content));
+    } else {
+      addMsg('assistant', '嗨！我是你的桌面助手 🤖\n我能陪你聊天、查电脑状态、打开工具、记住你说的话。\n\n现在我还能：调音量、锁屏、设提醒、记待办、读写剪贴板、查磁盘/网络、打开网址/文件夹、搜索网页、生成密码、单位换算、随机决策、生成二维码、文本处理、屏幕取色、番茄钟、汇率换算…… 点 ⚡ 展开快捷指令试试～\n\n遇到问题可以「记一个问题」存进📖速查本，下次问「之前那个XX问题」我直接帮你查出来。\n\n第一次使用点右上角「设置」填一下 AI 接口。');
+    }
+    renderSessions();
+  })();
 })();

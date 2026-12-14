@@ -1,6 +1,6 @@
 {
-  "version": "1.2.16",
+  "version": "1.2.17",
   "name": "GeekHub",
-  "notes": "会话图片对话+丢失防护",
+  "notes": "修复历史会话不显示+快捷栏隐藏",
   "commit": ""
 }

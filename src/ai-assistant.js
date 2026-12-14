@@ -560,6 +560,30 @@ function createAssistant(ctx) {
     }
     const h = ctx.loadHistory && ctx.loadHistory();
     if (Array.isArray(h) && h.length) history.push(...h);
+    // 【关键修复】确保启动后必有一个活跃会话：
+    // 若会话列表为空、或 activeId 失效，但有历史消息，则自动建一个会话把历史装进去，
+    // 否则第一条聊天只会进全局 history，不属于任何会话 → 用户看到"没有历史会话"
+    if ((!activeSessionId || !sessions.has(activeSessionId))) {
+      if (sessions.size) {
+        // 有会话但 activeId 失效：选最近的一个作为当前
+        activeSessionId = [...sessions.entries()].sort((a, b) => (b[1].ts || 0) - (a[1].ts || 0))[0][0];
+        // 若全局 history 有内容而该会话是空的，把历史补进去
+        const cur = sessions.get(activeSessionId);
+        if (history.length && (!cur.history || !cur.history.length)) cur.history = history.slice();
+        // 反向同步：会话有历史而全局 history 为空时，把会话内容灌回当前对话
+        else if (!history.length && cur.history && cur.history.length) history.push(...cur.history);
+      } else {
+        // 一个会话都没有：建一个，把历史装进去
+        const id = 's' + Date.now() + '_boot';
+        sessions.set(id, { name: '新会话', group: '默认', history: history.slice(), ts: Date.now() });
+        activeSessionId = id;
+      }
+      if (ctx.saveSessions) ctx.saveSessions({
+        groups,
+        sessions: [...sessions.entries()].map(([id, s]) => ({ id, name: s.name, group: s.group || '默认', history: s.history.slice(-MAX_HISTORY), ts: s.ts })),
+        activeId: activeSessionId
+      });
+    }
   } catch (e) {}
   function persistHistory() {
     try {
@@ -1123,6 +1147,7 @@ ${cfg.systemPrompt || ''}`;
     activeSessionId = id;
   }
   function listSessions() {
+    ensureSession(); // 双保险：任何情况下列会话前都要有活跃会话
     syncSession();  // 先把当前对话存进会话，再列
     return [...sessions.entries()].map(([id, s]) => ({ id, name: s.name, group: s.group || '默认', count: s.history.length, ts: s.ts }))
       .sort((a, b) => (b.ts || 0) - (a.ts || 0));

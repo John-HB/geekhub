@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('api', {
   aiMemory: () => ipcRenderer.invoke('ai-memory'),
   aiMemorySet: (k, v) => ipcRenderer.invoke('ai-memory-set', k, v),
   aiMemoryDel: (k) => ipcRenderer.invoke('ai-memory-del', k),
+  aiHistory: () => ipcRenderer.invoke('ai-history'),
   aiSessions: () => ipcRenderer.invoke('ai-sessions'),
   aiSessionNew: (name, group) => ipcRenderer.invoke('ai-session-new', name, group),
   aiRestoreBackup: () => ipcRenderer.invoke('ai-restore-backup'),
