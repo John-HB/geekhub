@@ -566,19 +566,43 @@
       el.classList.toggle('hot', s.maxTokens > 0 && s.tokens > s.maxTokens * 0.7);
     } catch (e) { el.textContent = '上下文 —'; }
   }
+  // 页面内对话框：避免原生 confirm/alert 抢焦点导致输入框卡住
+  function uiDialog(title, body, showCancel) {
+    return new Promise(resolve => {
+      const mask = $('#dlgMask');
+      $('#dlgTitle').textContent = title;
+      $('#dlgBody').textContent = body;
+      $('#dlgCancel').style.display = showCancel ? '' : 'none';
+      mask.classList.add('show');
+      const close = (val) => {
+        mask.classList.remove('show');
+        $('#dlgOk').onclick = null; $('#dlgCancel').onclick = null;
+        mask.onclick = null;
+        resolve(val);
+        // 焦点还给输入框
+        if (input) { try { input.focus(); } catch (e) {} }
+      };
+      $('#dlgOk').onclick = () => close(true);
+      $('#dlgCancel').onclick = () => close(false);
+      mask.onclick = (e) => { if (e.target === mask) close(false); };
+    });
+  }
+  const uiConfirm = (title, body) => uiDialog(title, body, true);
+  const uiAlert = (title, body) => uiDialog(title, body, false);
+
   if ($('#ctxStat')) $('#ctxStat').onclick = async () => {
     try {
       const s = await window.api.aiContextStats();
       const k = Math.round(s.tokens / 1000), mk = Math.round(s.maxTokens / 1000);
       const pct = s.maxTokens ? Math.round(s.tokens / s.maxTokens * 100) : 0;
-      const msg = `当前上下文用量\n\n消息：${s.messages} 条（上限 ${s.limit} 条）\n估算：约 ${k}k tokens（模型窗口约 ${mk}k，已用 ${pct}%）\n${s.hasSummary ? '已包含历史摘要（压缩过）' : '尚未压缩过'}\n\n压缩会把较早的对话交给 AI 总结成一份摘要保留，最近 20 条原文不动——不会忘记你之前说过的事。\n\n现在压缩？`;
-      if (!confirm(msg)) return;
+      const body = `消息：${s.messages} 条（上限 ${s.limit} 条）\n估算：约 ${k}k tokens（模型窗口约 ${mk}k，已用 ${pct}%）\n${s.hasSummary ? '已包含历史摘要（压缩过）' : '尚未压缩过'}\n\n压缩会把较早的对话交给 AI 总结成一份摘要保留，最近 20 条原文不动——不会忘记你之前说过的事。`;
+      if (!await uiConfirm('上下文用量 · 压缩', body)) return;
       const r = await window.api.aiContextCompress(20);
       if (r.ok) {
-        alert(`压缩完成 ✅\n\n${r.before} 条 → ${r.after} 条\n约 ${Math.round(r.beforeTokens/1000)}k → ${Math.round(r.afterTokens/1000)}k tokens\n\n摘要已保留，最近的 ${r.keptRecent} 条对话原样保留。`);
+        await uiAlert('压缩完成 ✅', `${r.before} 条 → ${r.after} 条\n约 ${Math.round(r.beforeTokens/1000)}k → ${Math.round(r.afterTokens/1000)}k tokens\n\n摘要已保留，最近的 ${r.keptRecent} 条对话原样保留。`);
         refreshCtxStat();
-      } else alert('压缩未完成：' + (r.msg || '未知原因'));
-    } catch (e) { alert('操作失败：' + e.message); }
+      } else await uiAlert('压缩未完成', r.msg || '未知原因');
+    } catch (e) { await uiAlert('操作失败', e.message); }
   };
 
   // ===== 初始化 =====

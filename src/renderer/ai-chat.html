@@ -183,6 +183,15 @@
   .mem-item .x:hover{color:var(--danger)}
   .mem-add{display:flex;gap:6px;margin-top:10px}
   .mem-add input{flex:1}
+  /* 页面内确认/提示框（替代原生 confirm/alert，避免焦点丢失导致输入框不能再输入） */
+  .dlg-mask{display:none;position:fixed;inset:0;background:rgba(15,30,55,.42);z-index:200;align-items:center;justify-content:center}
+  .dlg-mask.show{display:flex}
+  .dlg{background:var(--card);border:1px solid var(--border);border-radius:14px;width:min(440px,90vw);padding:22px 24px;box-shadow:0 16px 50px rgba(10,25,50,.3)}
+  .dlg h3{margin:0 0 12px;font-size:15px;color:var(--text)}
+  .dlg .dlg-body{font-size:13px;line-height:1.8;color:var(--text);white-space:pre-wrap;max-height:50vh;overflow:auto}
+  .dlg .dlg-btns{display:flex;gap:10px;justify-content:flex-end;margin-top:20px}
+  .dlg button{padding:8px 18px;border-radius:8px;font-size:12px;cursor:pointer;border:1px solid var(--border);background:var(--bg);color:var(--text)}
+  .dlg button.primary{background:var(--accent-grad);color:#fff;border:0}
 </style>
 </head>
 <body>
@@ -335,6 +344,18 @@
     <div class="issue-list" id="issueList"></div>
     <div class="row" style="margin-top:12px">
       <button class="btn-ghost" id="btnIssueClose">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 页面内确认/提示框 -->
+<div class="dlg-mask" id="dlgMask">
+  <div class="dlg">
+    <h3 id="dlgTitle">提示</h3>
+    <div class="dlg-body" id="dlgBody"></div>
+    <div class="dlg-btns">
+      <button id="dlgCancel">取消</button>
+      <button id="dlgOk" class="primary">确定</button>
     </div>
   </div>
 </div>

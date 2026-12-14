@@ -1,6 +1,6 @@
 {
-  "version": "1.2.10",
+  "version": "1.2.11",
   "name": "GeekHub",
-  "notes": "修复工具市场预览弹窗Markdown渲染",
+  "notes": "修复上下文压缩后输入框不能输入",
   "commit": ""
 }
