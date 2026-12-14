@@ -343,7 +343,7 @@
           ev.stopPropagation();
           if (!await uiConfirm('删除会话', '确定删除「' + s.name + '」？此操作不可恢复。')) return;
           await window.api.aiSessionDel(s.id);
-          if (currentSessionId === s.id) { msgs.innerHTML = ''; currentSessionId = null; }
+          if (currentSessionId === s.id) { msgs.innerHTML = ''; currentSessionId = null; refreshCtxStat(); }
           renderSessions();
         };
         div.appendChild(nm); div.appendChild(edit); div.appendChild(move); div.appendChild(del);
@@ -355,6 +355,7 @@
           (r.history || []).forEach(h => addMsg(h.role === 'user' ? 'user' : 'assistant', h.content));
           document.querySelectorAll('.s-item').forEach(x => x.classList.remove('active'));
           div.classList.add('active');
+          refreshCtxStat();  // 切换会话后同步刷新顶部上下文条数
         };
         el.appendChild(div);
       });
@@ -384,6 +385,7 @@
       msgs.innerHTML = '';
       addMsg('assistant', '新会话开始，有什么可以帮你的？');
       renderSessions();
+      refreshCtxStat();  // 新会话是空的，顶部上下文应立即归零
       $('#sessions').classList.add('open');
       if (input) input.focus();
     } catch (e) { await uiAlert('新建会话失败', e.message); }
