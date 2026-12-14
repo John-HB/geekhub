@@ -1291,9 +1291,43 @@ ${cfg.systemPrompt || ''}`;
     }
   }
 
+  // 【关键】启动后从磁盘重新灌入数据。
+  // 原因：createAssistant 在模块顶层执行，早于 app.whenReady 里的 loadSettings()，
+  // 构造时 ctx.loadHistory() 读到的还是空数组，导致内存历史永远为空、重启看不到对话。
+  function restoreFromDisk() {
+    try {
+      const h = ctx.loadHistory && ctx.loadHistory();
+      if (Array.isArray(h) && h.length) { history.length = 0; history.push(...h); }
+      const ss = ctx.loadSessions && ctx.loadSessions();
+      if (ss && Array.isArray(ss.sessions)) {
+        sessions.clear();
+        for (const s of ss.sessions) {
+          if (s && s.id) sessions.set(s.id, { name: s.name || '新会话', group: s.group || '默认', history: Array.isArray(s.history) ? s.history : [], ts: s.ts || Date.now() });
+        }
+        if (Array.isArray(ss.groups) && ss.groups.length) groups = ss.groups.slice();
+        for (const s of sessions.values()) if (s.group && !groups.includes(s.group)) groups.push(s.group);
+        activeSessionId = ss.activeId && sessions.has(ss.activeId) ? ss.activeId : null;
+      }
+      // 确保有活跃会话，并把历史同步到当前会话
+      if (!activeSessionId || !sessions.has(activeSessionId)) {
+        if (sessions.size) {
+          activeSessionId = [...sessions.entries()].sort((a, b) => (b[1].ts || 0) - (a[1].ts || 0))[0][0];
+          const cur = sessions.get(activeSessionId);
+          if (history.length && (!cur.history || !cur.history.length)) cur.history = history.slice();
+          else if (!history.length && cur.history && cur.history.length) history.push(...cur.history);
+        } else {
+          const id = 's' + Date.now() + '_restore';
+          sessions.set(id, { name: '新会话', group: '默认', history: history.slice(), ts: Date.now() });
+          activeSessionId = id;
+        }
+      }
+      return { ok: true, history: history.length, sessions: sessions.size };
+    } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+  }
+
   return { chat, chatStream, clearHistory, getHistory, setHistoryLimit, testConfig, listModels, TOOLS,
     listSessions, newSession, switchSession, renameSession, listGroups, addGroup, renameGroup, deleteGroup, deleteSession, currentSession,
-    getContextStats, compressHistory };
+    getContextStats, compressHistory, restoreFromDisk };
 }
 
 module.exports = { createAssistant, TOOLS };

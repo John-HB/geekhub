@@ -1,6 +1,6 @@
 {
-  "version": "1.2.18",
+  "version": "1.2.19",
   "name": "GeekHub",
-  "notes": "真正修复会话丢数据+分组折叠",
+  "notes": "修复重启后历史不显示的真正根因",
   "commit": ""
 }

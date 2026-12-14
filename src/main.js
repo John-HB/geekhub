@@ -2431,6 +2431,9 @@ if (!app.requestSingleInstanceLock()) {
     // 右键菜单 / 托盘菜单用 Menu.buildFromTemplate().popup()，不受影响
     Menu.setApplicationMenu(null);
     loadSettings();
+    // 【关键】ai 实例在模块顶层创建，早于 loadSettings，构造时读到的是空历史。
+    // 这里把磁盘数据重新灌进实例，否则重启后内存历史永远为空、看不到对话。
+    try { const rr = ai.restoreFromDisk && ai.restoreFromDisk(); console.log('[GeekHub] 恢复会话:', JSON.stringify(rr)); } catch (e) { console.error('[GeekHub] 恢复会话失败', e); }
     issuesLoad();            // 加载故障速查本
     cleanupOutfitsLegacy();  // 清理历史遗留：服装家族大小写重复别名 + 乱码自定义名
     startAutoUpdateCheck();  // 定期自动检查更新（可在设置页关闭）
