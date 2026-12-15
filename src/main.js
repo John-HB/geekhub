@@ -1904,6 +1904,14 @@ function createBall() {
     startBallLoop._gen = (startBallLoop._gen || 0) + 1; if (startBallLoop._t) { clearTimeout(startBallLoop._t); startBallLoop._t = null; }
   });
   ballWindow.on('closed', () => { ballWindow = null; phys.ready = false; });
+  // 【修复】窗口重新显示时，确保眼球跟随循环在跑、ready 为 true
+  // （曾因 did-finish-load 不再触发 + 循环被 destroyed 清理，导致窗口重新显示后眼睛完全不动）
+  ballWindow.on('show', () => {
+    try {
+      if (!ballWindow.webContents.isLoading() && ballWindow.webContents.mainFrame) phys.ready = true;
+    } catch (e) {}
+    startBallLoop();
+  });
 }
 
 // ===== 桌面悬浮抽屉 =====
@@ -2139,8 +2147,14 @@ function showBall(atBottomRight = false) {
   ballWindow.show();
   ballWindow.setAlwaysOnTop(true);
   // frame 就绪前不发送（phys.ready=false），避免往未就绪 webContents 发送刷屏报错
+  // 【修复】did-finish-load 对"已加载过的窗口"不会再触发（窗口复用/重新显示时），
+  // 若此时 phys.ready 曾是 false 就永远卡住 → 眼球跟随彻底失效。这里做兜底判定：
+  // 页面已完成加载（!isLoading()）就立即置 ready=true，不依赖事件再来一次。
   phys.ready = false;
   ballWindow.webContents.once('did-finish-load', () => { phys.ready = true; });
+  try {
+    if (!ballWindow.webContents.isLoading() && ballWindow.webContents.mainFrame) phys.ready = true;
+  } catch (e) {}
   startBallLoop();
 }
 function hideBall() { if (ballWindow && !ballWindow.isDestroyed()) ballWindow.hide(); }

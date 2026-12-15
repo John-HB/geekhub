@@ -18,6 +18,35 @@
   // 跟随实际窗口尺寸（尺寸切换/自适应的关键）
   const W = window.innerWidth, H = window.innerHeight;
   let model = null, app = null;
+
+  // ===== 眼球跟随状态：提到顶层，不依赖模型加载成功 =====
+  // 之前 onCursor 注册在模型加载流程里，一旦模型加载慢/失败就永远注册不上 → 眼睛完全不动。
+  // 现在监听在最外层立即注册，模型加载完成后只需启动 ticker 应用即可。
+  const eyeView = { x: W / 2, y: H / 2 };
+  let eyeTarget = { x: W / 2, y: H / 2 };
+  let eyeSpeed = 'normal';
+  let eyeTickerStarted = false;
+  try {
+    if (window.ballApi) {
+      window.ballApi.getEyeSpeed && window.ballApi.getEyeSpeed().then(v => { if (v) eyeSpeed = v; }).catch(() => {});
+      window.ballApi.onCursor && window.ballApi.onCursor(({ dx, dy }) => {
+        eyeTarget.x = W / 2 + (Number(dx) || 0);
+        eyeTarget.y = H / 2 + (Number(dy) || 0);
+      });
+      window.ballApi.onEyeSpeed && window.ballApi.onEyeSpeed((spd) => { if (spd) eyeSpeed = spd; });
+    }
+  } catch (e) {}
+  function startEyeTicker() {
+    if (eyeTickerStarted || !app || !model) return;
+    eyeTickerStarted = true;
+    app.ticker.add(() => {
+      // slow 档原为 0.06，慢到几乎看不出跟随、常被误认为"坏了"，这里提升到 0.12
+      const sp = { slow: 0.12, normal: 0.18, fast: 0.4 }[eyeSpeed] || 0.18;
+      eyeView.x += (eyeTarget.x - eyeView.x) * sp;
+      eyeView.y += (eyeTarget.y - eyeView.y) * sp;
+      try { if (model && model.focus) model.focus(eyeView.x, eyeView.y, true); } catch (e) {}
+    });
+  }
   let isDragging = false;      // 拖动中：降低渲染分辨率，保证帧率跟手、不发糊
 
   const LINES = {
@@ -123,22 +152,8 @@
 
     document.getElementById('loading').remove();
 
-    // 眼睛/视线跟随：主进程发来光标相对窗口中心向量，
-    // 每帧用可调速度的插值逼近目标（instant=true + 小步长 = 丝滑可控）
-    const view = { x: W / 2, y: H / 2 };
-    let cursorTarget = { x: W / 2, y: H / 2 };
-    let eyeSpeed = await window.ballApi.getEyeSpeed();
-    window.ballApi.onCursor(({ dx, dy }) => {
-      cursorTarget.x = W / 2 + dx;
-      cursorTarget.y = H / 2 + dy;
-    });
-    window.ballApi.onEyeSpeed((spd) => { eyeSpeed = spd; });
-    app.ticker.add(() => {
-      const sp = { slow: 0.06, normal: 0.16, fast: 0.4 }[eyeSpeed] || 0.16;
-      view.x += (cursorTarget.x - view.x) * sp;
-      view.y += (cursorTarget.y - view.y) * sp;
-      model.focus(view.x, view.y, true);
-    });
+    // 眼球跟随：监听已在顶层注册，这里只启动 ticker 把目标应用到模型
+    startEyeTicker();
 
     /* ---------- 🎭 表情引擎：交互时真的切换脸部表情 ---------- */
     // 不同模型表情数量不一（Mao 有 8 个），按索引映射；表情文件里的参数一般为：

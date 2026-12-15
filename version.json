@@ -1,6 +1,6 @@
 {
-  "version": "1.2.20",
+  "version": "1.2.21",
   "name": "GeekHub",
-  "notes": "会话切换后上下文条数刷新",
+  "notes": "修复桌宠眼睛完全不跟随鼠标",
   "commit": ""
 }
