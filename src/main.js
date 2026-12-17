@@ -2495,8 +2495,9 @@ async function categoryMetaMap() {
 ipcMain.handle('scan', async () => {
   const r = scanTools(getToolsDir());
   // 检查已安装工具是否有新版本：对比本地 tool.md 的 version 与远端 catalog 的 version
+  // 必须强制拉最新 catalog——否则 30 分钟内存缓存会让「刷新按钮」检测不到刚发布的版本
   try {
-    const remote = await toolCatalog();
+    const remote = await toolCatalog(true);
     const rv = new Map();
     for (const c of remote.catalog || []) for (const t of c.tools || []) rv.set(c.category + '/' + t.dir, t.version || '1.0.0');
     const verNum = v => String(v || '0').split('.').map(x => parseInt(x, 10) || 0);
@@ -2859,8 +2860,10 @@ async function toolFile(pathInRepo) {
   try { return await httpsGet(TOOL_REPO_CDN + enc, 60000); } catch (e) { errs.push('CDN:' + e.message); }
   throw new Error('GitHub 各通道均失败（API 可能限流：每 IP 每小时 60 次）[' + errs.join(' | ') + ']');
 }
-async function toolCatalog() {
-  if (_toolCatalog && Date.now() - _toolCatalogTs < 1800000) return _toolCatalog;
+async function toolCatalog(forceRefresh) {
+  // forceRefresh= true 时跳过内存缓存，强制拉远端——用于「扫描已安装工具更新」，
+  // 否则用户点刷新按钮时拿到的是 30 分钟内的旧 catalog，检测不到刚发布的新版本
+  if (!forceRefresh && _toolCatalog && Date.now() - _toolCatalogTs < 1800000) return _toolCatalog;
   const cachePath = path.join(app.getPath('userData'), 'tool-catalog-cache.json');
   try {
     const buf = await toolFile('catalog.json');
