@@ -3,6 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net48</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyName>三角洲改枪码</AssemblyName>
     <RootNamespace>GunCodeTool</RootNamespace>
     <LangVersion>7.3</LangVersion>

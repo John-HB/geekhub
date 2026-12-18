@@ -3,6 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net48</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyName>通用计时器</AssemblyName>
     <RootNamespace>TimerTool</RootNamespace>
     <LangVersion>7.3</LangVersion>

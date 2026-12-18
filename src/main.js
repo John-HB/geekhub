@@ -1267,25 +1267,33 @@ async function modelFileFetch(pathInRepo, timeout) {
   return null;
 }
 let _marketCache = { key: null, items: [], ts: 0 };
-function httpsGet(target, timeout) {
+function httpsGet(target, timeout, task) {
   // 用 Electron net：自动走 Windows 系统代理（Node 的 https 模块不走代理，国内网络下
   // api.github.com / raw.githubusercontent.com 会超时，导致更新检测永远显示"已是最新"）
+  // task 为安装任务上下文时，支持中途取消：abort 请求 + reject(CANCELLED)
   return new Promise((resolve, reject) => {
+    if (task && task.cancelled) return reject(new Error('CANCELLED'));
     let req;
     try { req = net.request(target); } catch (e) { return reject(e); }
+    if (task) task._req = req;   // 供取消时 abort
     const chunks = [];
-    const timer = setTimeout(() => { try { req.abort(); } catch (e) {} reject(new Error('timeout')); }, timeout || 30000);
+    let done = false;
+    const finish = (fn, v) => { if (done) return; done = true; clearTimeout(timer); if (task) task._req = null; fn(v); };
+    const onCancel = () => { try { req.abort(); } catch (e) {} finish(reject, new Error('CANCELLED')); };
+    if (task) task._onCancel = onCancel;
+    const timer = setTimeout(() => { try { req.abort(); } catch (e) {} finish(reject, new Error('timeout')); }, timeout || 30000);
     req.on('response', res => {
+      if (task && task.cancelled) { res.resume(); return onCancel(); }
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        clearTimeout(timer);
-        return httpsGet(res.headers.location, timeout).then(resolve, reject);
+        finish(()=>{}, null);
+        return httpsGet(res.headers.location, timeout, task).then(resolve, reject);
       }
-      if (res.statusCode !== 200) { res.resume(); clearTimeout(timer); return reject(new Error('HTTP ' + res.statusCode)); }
-      res.on('data', c => chunks.push(Buffer.from(c)));
-      res.on('end', () => { clearTimeout(timer); resolve(Buffer.concat(chunks)); });
-      res.on('error', e => { clearTimeout(timer); reject(e); });
+      if (res.statusCode !== 200) { res.resume(); finish(reject, new Error('HTTP ' + res.statusCode)); return; }
+      res.on('data', c => { if (task && task.cancelled) return onCancel(); chunks.push(Buffer.from(c)); });
+      res.on('end', () => finish(resolve, Buffer.concat(chunks)));
+      res.on('error', e => finish(reject, e));
     });
-    req.on('error', e => { clearTimeout(timer); reject(e); });
+    req.on('error', e => finish(reject, task && task.cancelled ? new Error('CANCELLED') : e));
     req.end();
   });
 }
@@ -2906,14 +2914,20 @@ ipcMain.handle('toolmarket-preview', async (event, args) => {
 });
 // 分类 zip 下载+解压（jsDelivr 屏蔽 exe 单文件，zip 不受限；zip 内路径 = <分类>/<工具>/<文件>）
 const _pkgCache = new Map();   // category -> 临时 zip 路径（复用避免重复下载）
-function unzipWithPowerShell(zipPath, destDir) {
+function unzipWithPowerShell(zipPath, destDir, task) {
   return new Promise((resolve) => {
+    if (task && task.cancelled) return resolve('CANCELLED');
     const ps = `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${destDir.replace(/'/g, "''")}' -Force`;
     const { execFile } = require('child_process');
-    execFile('powershell', ['-NoProfile', '-Command', ps], { timeout: 300000 }, (err) => resolve(err ? err.message : null));
+    const proc = execFile('powershell', ['-NoProfile', '-Command', ps], { timeout: 300000 }, (err) =>
+      resolve(task && task.cancelled ? 'CANCELLED' : (err ? err.message : null)));
+    if (task) {
+      task._proc = proc;
+      task._killProc = () => { try { proc.kill(); } catch (e) {} };
+    }
   });
 }
-async function ensureCategoryPackage(category, onProgress, forceRefresh) {
+async function ensureCategoryPackage(category, onProgress, forceRefresh, task) {
   if (forceRefresh) { _pkgCache.delete(category); _toolCatalog = null; _toolCatalogTs = 0; }
   if (_pkgCache.has(category)) {
     const p = _pkgCache.get(category);
@@ -2928,19 +2942,21 @@ async function ensureCategoryPackage(category, onProgress, forceRefresh) {
   // 优先 GitHub API 直连（拿 blob sha → 内容永远最新，不受 CDN 缓存影响）
   // 之前先走 jsdelivr CDN，导致更新工具时拿到的还是缓存里的旧 zip。
   try {
-    const j = JSON.parse((await httpsGet(TOOL_REPO_API + enc, 60000)).toString('utf-8'));
+    const j = JSON.parse((await httpsGet(TOOL_REPO_API + enc, 60000, task)).toString('utf-8'));
     if (j.content) buf = Buffer.from(j.content.replace(/\s/g, ''), 'base64');
     else if (j.sha) {
-      const b = JSON.parse((await httpsGet('https://api.github.com/repos/John-HB/geekhub-tools/git/blobs/' + j.sha, 300000)).toString('utf-8'));
+      const b = JSON.parse((await httpsGet('https://api.github.com/repos/John-HB/geekhub-tools/git/blobs/' + j.sha, 300000, task)).toString('utf-8'));
       if (b.content) buf = Buffer.from(b.content.replace(/\s/g, ''), 'base64');
     }
-  } catch (e) {}
+  } catch (e) { if (task && task.cancelled) throw new Error('CANCELLED'); }
   // 回退：github.com/raw（实时）→ Raw → CDN（缓存最久，最后才用）
   if (!buf) {
     for (const u of ['https://github.com/John-HB/geekhub-tools/raw/refs/heads/main/' + enc, TOOL_REPO_RAW + enc, 'https://cdn.jsdelivr.net/gh/John-HB/geekhub-tools@main/' + enc]) {
-      try { buf = await httpsGet(u, 600000); if (buf && buf.length > 0) break; } catch (e) {}
+      if (task && task.cancelled) throw new Error('CANCELLED');
+      try { buf = await httpsGet(u, 600000, task); if (buf && buf.length > 0) break; } catch (e) { if (task && task.cancelled) throw new Error('CANCELLED'); }
     }
   }
+  if (task && task.cancelled) throw new Error('CANCELLED');
   if (!buf) throw new Error('分类包下载失败: ' + category);
   const tmp = path.join(os.tmpdir(), 'geekhub-pkg-' + Buffer.from(category).toString('hex').slice(0, 40) + '.zip');
   fs.writeFileSync(tmp, buf);
@@ -2948,22 +2964,54 @@ async function ensureCategoryPackage(category, onProgress, forceRefresh) {
   if (onProgress) onProgress();
   return tmp;
 }
+// 正在进行的安装任务：key = category/dir，value = 取消上下文
+const _installTasks = new Map();
+function cancelInstallTask(key) {
+  const task = _installTasks.get(key);
+  if (!task) return false;
+  task.cancelled = true;
+  try { if (task._onCancel) task._onCancel(); } catch (e) {}
+  try { if (task._killProc) task._killProc(); } catch (e) {}
+  return true;
+}
+function clearInstallTask(key) {
+  const task = _installTasks.get(key);
+  if (task) { try { if (task._onCancel) task._onCancel(); } catch (e) {} }
+  _installTasks.delete(key);
+}
+// 取消安装：前端"取消安装"按钮调用
+ipcMain.handle('toolmarket-cancel', async (event, args) => {
+  const { category, dir } = args || {};
+  const ok = cancelInstallTask(category + '/' + dir);
+  return { ok };
+});
+
 ipcMain.handle('toolmarket-install', async (event, args) => {
+  const { category, dir, exe, force } = args || {};
+  const taskKey = category + '/' + dir;
+  let task = null, extractTo = null;
   try {
-    const { category, dir, exe, force } = args || {};
     if (!category || !dir) return { error: '参数不全' };
-    // 分类 zip 通道：下载→解压到临时→提取该工具目录（exe 走 zip 分发，不受 jsDelivr 屏蔽）
-    // force=更新已安装工具：清掉缓存强制拉最新包与最新清单
-    const pkg = await ensureCategoryPackage(category, null, !!force);
-    const extractTo = path.join(os.tmpdir(), 'geekhub-pkg-x-' + Buffer.from(category + '/' + dir).toString('hex').slice(0, 40));
+    // 同一工具重复点安装：先取消旧的
+    if (_installTasks.has(taskKey)) cancelInstallTask(taskKey);
+    task = { cancelled: false, _req: null, _proc: null, _onCancel: null, _killProc: null };
+    _installTasks.set(taskKey, task);
+    const chk = () => { if (task.cancelled) throw new Error('CANCELLED'); };
+
+    // 分类 zip 通道：下载→解压到临时→提取该工具目录
+    const pkg = await ensureCategoryPackage(category, null, !!force, task);
+    chk();
+    extractTo = path.join(os.tmpdir(), 'geekhub-pkg-x-' + Buffer.from(taskKey).toString('hex').slice(0, 40));
     fs.rmSync(extractTo, { recursive: true, force: true });
     fs.mkdirSync(extractTo, { recursive: true });
-    const err = await unzipWithPowerShell(pkg, extractTo);
+    const err = await unzipWithPowerShell(pkg, extractTo, task);
+    chk();
     const src = path.join(extractTo, category, dir);
     if (err || !fs.existsSync(src)) {
       // zip 通道失败 → 回退旧逐文件模式
       const api = TOOL_REPO_API + encodeURI('tools/' + category + '/' + dir);
-      const buf = await httpsGet(api, 30000);
+      const buf = await httpsGet(api, 30000, task);
+      chk();
       const files = JSON.parse(buf.toString('utf-8'));
       if (!Array.isArray(files)) throw new Error('无法读取工具文件列表');
       const dst = path.join(toolLocalRoot(), category, dir);
@@ -2971,26 +3019,38 @@ ipcMain.handle('toolmarket-install', async (event, args) => {
       fs.mkdirSync(dst, { recursive: true });
       let n = 0;
       for (const f of files) {
+        chk();
         if (f.type !== 'file' || f.name === 'logs' || f.size > 200 * 1024 * 1024) continue;
         const data = await toolDownload('tools/' + category + '/' + dir + '/' + f.name, f);
+        chk();
         fs.writeFileSync(path.join(dst, f.name), data);
         n++;
       }
       try { fs.rmSync(extractTo, { recursive: true, force: true }); } catch (e) {}
+      clearInstallTask(taskKey);
       try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('tools-changed'); } catch (e) {}
       return { ok: true, files: n, path: dst };
     }
     // zip 内 = <分类>/<工具>/... → 拷贝到 tools 根
+    chk();
     const dst = path.join(toolLocalRoot(), category, dir);
     killToolProcesses(dst);   // 覆盖前先结束正在运行的工具，避免 EPERM
+    chk();
     fs.rmSync(dst, { recursive: true, force: true });
     fs.mkdirSync(path.dirname(dst), { recursive: true });
     fs.cpSync(src, dst, { recursive: true });
+    chk();
     try { fs.rmSync(extractTo, { recursive: true, force: true }); } catch (e) {}
+    clearInstallTask(taskKey);
     const n = (() => { let c = 0; const walk = d => fs.readdirSync(d, { withFileTypes: true }).forEach(e => { if (e.isDirectory()) walk(path.join(d, e.name)); else c++; }); walk(dst); return c; })();
     try { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('tools-changed'); } catch (e) {}
     return { ok: true, files: n, path: dst };
-  } catch (e) { return { error: e.message }; }
+  } catch (e) {
+    clearInstallTask(taskKey);
+    if (extractTo) { try { fs.rmSync(extractTo, { recursive: true, force: true }); } catch (e2) {} }
+    if (e.message === 'CANCELLED') return { cancelled: true };
+    return { error: e.message };
+  }
 });
 // 结束工具目录下所有正在运行的 exe 进程（否则 Windows 锁文件，删除/覆盖会 EPERM）
 function killToolProcesses(toolDir) {

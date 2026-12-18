@@ -1,6 +1,6 @@
 {
-  "version": "1.2.22",
+  "version": "1.2.23",
   "name": "GeekHub",
-  "notes": "修复工具更新提示缓存",
+  "notes": "工具安装支持中途取消",
   "commit": ""
 }

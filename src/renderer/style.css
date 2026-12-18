@@ -542,6 +542,8 @@ body {
 .tm-card .tm-btns button { flex:1; padding:5px 8px; font-size:11px; border:1px solid var(--border); border-radius:7px; background:var(--panel); color:var(--text); cursor:pointer; font-family:inherit; }
 .tm-card .tm-btns button:hover { border-color:var(--accent); }
 .tm-card .tm-btns button.installed { opacity:.5; cursor:default; }
+.tm-card .tm-btns button.cancelling { color:#fff; background:#e5645f; border-color:#e5645f; font-weight:600; }
+.tm-card .tm-btns button.cancelling:hover { filter:brightness(1.08); }
 .tm-card .tm-btns button.danger { color:#e5645f; }
 .tm-card .tm-btns button.danger:hover { border-color:#e5645f; }
 .ghost-btn.danger { color:#e5645f; }

@@ -94,6 +94,8 @@ namespace TimerTool
 
         public MainForm()
         {
+            // 从 exe 自身资源提取图标设为窗口图标（任务栏/标题栏）
+            try { this.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
             Text = "通用计时器";
             ClientSize = new Size(860, 560);
             MinimumSize = new Size(760, 500);

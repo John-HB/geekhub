@@ -207,9 +207,15 @@ const _upb = $('#btn-update-tool');
 if (_upb) _upb.onclick = async () => {
   if (!selectedTool) return;
   const t = selectedTool;
-  _upb.disabled = true; _upb.textContent = '升级中…';
+  if (_upb.dataset.installing === '1') {
+    await window.api.toolmarketCancel({ category: t.category, dir: t.folder });
+    return;
+  }
+  _upb.dataset.installing = '1'; _upb.textContent = '⏹ 取消升级'; _upb.style.background = '#e5645f';
   const r = await window.api.toolmarketInstall({ category: t.category, dir: t.folder, exe: '', force: true });
-  _upb.disabled = false;
+  delete _upb.dataset.installing; _upb.style.background = '';
+
+  if (r.cancelled) { _upb.textContent = `⬆ 有更新 v${t.remoteVersion || '?'}，点此升级`; return toast('已取消升级：' + t.name); }
   if (r.error) { _upb.textContent = '升级失败，重试'; return toast('升级失败：' + r.error, true); }
   toast(`已升级 ${t.name} 到 v${t.remoteVersion || '最新'}`);
   await refresh();
@@ -1325,9 +1331,18 @@ function renderToolMarket() {
       showToolPreview(c + ' / ' + d, r.md);
     } else if (act === 'install') {
       const isUpdate = b.classList.contains('installed');
-      b.textContent = isUpdate ? '更新中…' : '安装中…'; b.disabled = true;
+      // 安装中允许再点一次取消：用 dataset.installing 标记状态，按钮不禁用
+      if (b.dataset.installing === '1') {
+        await window.api.toolmarketCancel({ category: c, dir: d });
+        return;  // 结果由安装流程的 cancelled 返回处理
+      }
+      b.dataset.installing = '1';
+      b.textContent = '⏹ 取消安装';
+      b.classList.add('cancelling');
       const r = await window.api.toolmarketInstall({ category: c, dir: d, exe: b.dataset.e, force: isUpdate });
-      b.disabled = false;
+      delete b.dataset.installing;
+      b.classList.remove('cancelling');
+      if (r.cancelled) { b.textContent = isUpdate ? '更新' : '安装'; return toast('已取消安装：' + d); }
       if (r.error) { b.textContent = isUpdate ? '更新' : '安装'; return toast((isUpdate ? '更新' : '安装') + '失败：' + r.error); }
       b.textContent = '更新'; b.classList.add('installed');
       if (!isUpdate) _toolData.installed.push(c + '/' + d);
