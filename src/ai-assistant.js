@@ -534,6 +534,46 @@ const TOOLS = [
       description: '列出所有设备分类及各分类记录数，用于了解排查本覆盖范围',
       parameters: { type: 'object', properties: {}, required: [] }
     }
+  },
+  // ============ 知识笔记（自动分类 + 检索）============
+  {
+    type: 'function',
+    function: {
+      name: 'save_note',
+      description: '把有价值的知识、经验、参数、规约要点、操作流程、代码片段等保存到知识笔记。系统会自动按分类归档，不用你选分类。用户说"记一下/保存这个知识/存到笔记/整理成笔记"，或对话中出现了可复用的技术要点、配置参数、操作步骤时主动调用。',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: '简短标题，如"104规约总召唤报文格式"（自动分类，不用填分类）' },
+          content: { type: 'string', description: '笔记正文，条理清晰地写清要点/参数/步骤' },
+          tags: { type: 'string', description: '关键词，逗号分隔，如"104,总召唤,COT=6"，便于以后搜索命中' }
+        },
+        required: ['title', 'content']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'search_notes',
+      description: '在知识笔记里快速搜索。用户问"我之前记过什么""XX参数是多少""规约要点""怎么配的"或需要调取历史知识时调用。可指定分类缩小范围。',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: '搜索关键词，如"104 总召唤"、"PCS 参数"' },
+          category: { type: 'string', description: '可选分类：电池/BMS、PCS/逆变器、EMS/监控、温控/消防、通信/规约、并离网/并网、配电/电气、软件/平台、办公/流程、编程/工具、其他。不确定就不填' }
+        },
+        required: ['query']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_notes',
+      description: '列出知识笔记的分类及各分类条数，用于了解笔记库覆盖范围',
+      parameters: { type: 'object', properties: {}, required: [] }
+    }
   }
 ];
 
@@ -887,6 +927,11 @@ function createAssistant(ctx) {
   * 没命中时明确说"排查本里没有这个记录"，给出基于常识的建议，并提示用户解决后可以把步骤记进去
   * 用户说"记一下这个问题/记录现场问题/加到排查本/存进排查本/把这段加到排查本"等，必须用 record_issue 工具存，你有权限写入本地排查本——绝不要说"没有操作排查本的权限"或"缺少上下文没法加"！分类自动判断不用填；用户没给标题就自己从内容概括一个；steps 按一行一步记录；用户没说全的字段就根据上下文合理补全，先存下来再告诉用户存了什么
   * 用户问"有哪些记录/覆盖哪些设备"用 list_issues 或 issue_categories
+- 【知识笔记】自动按分类归档可复用的知识（别和排查本混：排查本记现场故障，知识笔记记通用知识/参数/规约要点/流程/代码）：
+  * 对话中出现可复用的技术要点、配置参数、规约格式、操作步骤、经验总结时，主动调用 save_note 保存，标题简明、正文条理清晰、带上关键词 tags；分类系统自动判断不用填
+  * 用户说"记一下/存到笔记/整理成笔记/保存这个知识"时必须调用 save_note，不要说没有权限
+  * 用户问"我之前记过什么""XX参数是多少""规约要点怎么写的"时，先用 search_notes 检索再回答；不确定分类就不填
+  * 用户问"有哪些笔记/覆盖哪些分类"用 list_notes
 【重要】用户要求打开 GeekHub 的任何功能（包括待办事项、助手系统里的小页面、右键菜单里的功能、设置页等），都要调用 open_tool 尝试，不要回答"我打不开""我没有这个工具""你得手动点"——你确实有 open_tool 能打开这些！即使不确定名字，也要试着调用一次。${memText}
 ${cfg.systemPrompt || ''}`;
   }
@@ -986,6 +1031,9 @@ ${cfg.systemPrompt || ''}`;
         case 'record_issue': result = ctx.execTool('issuerecord', args.title, args.symptom, args.cause, args.steps, args.tags, args.category); break;
         case 'search_issues': result = ctx.execTool('issuesearch', args.query, args.category); break;
         case 'list_issues': result = ctx.execTool('issuelist'); break;
+        case 'save_note': result = ctx.execTool('notesave', args.title, args.content, args.tags, args.category); break;
+        case 'search_notes': result = ctx.execTool('notesearch', args.query, args.category); break;
+        case 'list_notes': result = ctx.execTool('notelist'); break;
         case 'issue_categories': result = ctx.execTool('issuecategories'); break;
         default: result = { ok: false, msg: '未知工具：' + name };
       }

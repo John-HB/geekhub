@@ -701,6 +701,116 @@
     } catch (e) { alert('保存失败：' + e.message); }
   };
 
+  // ===== 知识笔记（自动分类 + 快速检索）=====
+  let editingNoteId = null;
+  async function loadNoteCategories() {
+    try {
+      const r = await window.api.noteCategories();
+      const sel = $('#noteCategory');
+      const cur = sel.value;
+      sel.innerHTML = '<option value="">全部分类</option>' +
+        (r.categories || []).map(c => `<option value="${escHtml(c)}">${escHtml(c)}${r.counts[c] ? ' (' + r.counts[c] + ')' : ''}</option>`).join('');
+      sel.value = cur;
+    } catch (e) {}
+  }
+  function renderNoteCards(list) {
+    const box = $('#noteList');
+    if (!list || !list.length) { box.innerHTML = '<div class="issue-empty">没有笔记。点「＋ 新增」或跟助手说「记一下/保存这个知识」，它会自动分类保存。</div>'; return; }
+    box.innerHTML = list.map(it => `
+      <div class="issue-card" data-id="${escHtml(it.id)}">
+        <div class="ic-head">
+          <span class="ic-cat">${escHtml(it.category || '其他')}</span>
+          <span class="ic-title">${escHtml(it.title)}</span>
+          <span class="ic-hits">${escHtml(it.source || '')}${it.hits ? ' · ' + it.hits + '次' : ''}</span>
+          <span class="ic-toggle">▾</span>
+        </div>
+        <div class="ic-detail" style="display:none">
+          <div style="white-space:pre-wrap">${escHtml(it.content || '')}</div>
+          ${it.tags && it.tags.length ? `<div class="ic-tags">标签：${it.tags.map(escHtml).join(' · ')}</div>` : ''}
+          <div class="ic-actions">
+            <button class="btn-ghost ic-use">引用到对话</button>
+            <button class="btn-ghost ic-edit">编辑</button>
+            <button class="btn-ghost ic-del">删除</button>
+          </div>
+        </div>
+      </div>`).join('');
+    box.querySelectorAll('.issue-card').forEach(card => {
+      const head = card.querySelector('.ic-head'), detail = card.querySelector('.ic-detail'), toggle = card.querySelector('.ic-toggle');
+      head.onclick = () => {
+        const open = detail.style.display !== 'none';
+        detail.style.display = open ? 'none' : '';
+        toggle.textContent = open ? '▾' : '▴';
+      };
+      card.querySelector('.ic-use').onclick = (e) => {
+        e.stopPropagation();
+        const it = (currentNoteCache || []).find(x => x.id === card.dataset.id);
+        if (!it) return;
+        const txt = '【' + it.title + '】\n' + (it.content || '');
+        const inp = $('#input');
+        inp.value = inp.value ? inp.value + '\n\n' + txt : txt;
+        $('#notesPanel').classList.remove('show');
+        inp.focus();
+        if (refreshCtxStat) refreshCtxStat();
+      };
+      card.querySelector('.ic-edit').onclick = (e) => { e.stopPropagation(); openNoteForm(card.dataset.id); };
+      card.querySelector('.ic-del').onclick = async (e) => {
+        e.stopPropagation();
+        if (!confirm('确定删除这条笔记？')) return;
+        await window.api.noteDelete(card.dataset.id);
+        loadNoteCategories();
+        refreshNotes($('#noteQuery').value.trim());
+      };
+    });
+  }
+  let currentNoteCache = [];
+  async function refreshNotes(q) {
+    try {
+      const cat = $('#noteCategory').value.trim();
+      const r = await window.api.noteSearch(q, cat);
+      let list = r.notes || [];
+      if (!q && cat && cat !== '全部') list = list.filter(x => x.category === cat);
+      currentNoteCache = list;
+      renderNoteCards(list);
+    } catch (e) { $('#noteList').innerHTML = '<div class="issue-empty">读取失败：' + escHtml(e.message) + '</div>'; }
+  }
+  function openNoteForm(id) {
+    editingNoteId = id || null;
+    const form = $('#noteForm');
+    form.classList.add('show');
+    if (id) {
+      const it = (currentNoteCache || []).find(x => x.id === id);
+      if (it) {
+        $('#nfTitle').value = it.title || '';
+        $('#nfContent').value = it.content || '';
+        $('#nfTags').value = (it.tags || []).join(', ');
+      }
+    } else {
+      $('#nfTitle').value = ''; $('#nfContent').value = ''; $('#nfTags').value = '';
+    }
+    $('#nfTitle').focus();
+  }
+  function closeNoteForm() { editingNoteId = null; $('#noteForm').classList.remove('show'); }
+  $('#btnNotes').onclick = () => {
+    $('#notesPanel').classList.add('show');
+    $('#noteQuery').value = ''; $('#noteCategory').value = '';
+    closeNoteForm(); loadNoteCategories(); refreshNotes();
+  };
+  $('#btnNoteClose').onclick = () => $('#notesPanel').classList.remove('show');
+  $('#btnNoteSearch').onclick = () => refreshNotes($('#noteQuery').value.trim());
+  $('#noteQuery').onkeydown = (e) => { if (e.key === 'Enter') refreshNotes($('#noteQuery').value.trim()); };
+  $('#noteCategory').onchange = () => refreshNotes($('#noteQuery').value.trim());
+  $('#btnNoteNew').onclick = () => openNoteForm(null);
+  $('#btnNoteCancel').onclick = closeNoteForm;
+  $('#btnNoteSave').onclick = async () => {
+    const data = { title: $('#nfTitle').value.trim(), content: $('#nfContent').value.trim(), tags: $('#nfTags').value.trim() };
+    if (!data.title && !data.content) { alert('请填标题或内容'); return; }
+    try {
+      const r = editingNoteId ? await window.api.noteUpdate(editingNoteId, data) : await window.api.noteAdd(data);
+      if (r && r.ok === false) { alert(r.error || '保存失败'); return; }
+      closeNoteForm(); loadNoteCategories(); refreshNotes($('#noteQuery').value.trim());
+    } catch (e) { alert('保存失败：' + e.message); }
+  };
+
   // ===== “更多”下拉菜单 =====
   if ($('#btnMore') && $('#moreMenu')) {
     $('#btnMore').onclick = (e) => { e.stopPropagation(); $('#moreMenu').classList.toggle('open'); };

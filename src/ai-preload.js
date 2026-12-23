@@ -46,5 +46,10 @@ contextBridge.exposeInMainWorld('api', {
   issueCategories: () => ipcRenderer.invoke('issue-categories'),
   issueAdd: (data) => ipcRenderer.invoke('issue-add', data),
   issueUpdate: (id, patch) => ipcRenderer.invoke('issue-update', id, patch),
-  issueDelete: (id) => ipcRenderer.invoke('issue-delete', id)
+  issueDelete: (id) => ipcRenderer.invoke('issue-delete', id),
+  noteSearch: (q, cat) => ipcRenderer.invoke('note-search', q, cat),
+  noteAdd: (data) => ipcRenderer.invoke('note-add', data),
+  noteUpdate: (id, patch) => ipcRenderer.invoke('note-update', id, patch),
+  noteDelete: (id) => ipcRenderer.invoke('note-delete', id),
+  noteCategories: () => ipcRenderer.invoke('note-categories')
 });

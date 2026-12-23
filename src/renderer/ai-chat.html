@@ -240,6 +240,7 @@
         <button id="btnMore" class="icon" title="更多">⋯</button>
         <div class="more-menu" id="moreMenu">
           <button id="btnIssues">📖 排查本</button>
+          <button id="btnNotes">📚 知识笔记</button>
           <button id="btnExport">💾 导出对话</button>
           <button id="btnClear">🗑 清空对话</button>
         </div>
@@ -370,6 +371,34 @@
     <div class="issue-list" id="issueList"></div>
     <div class="row" style="margin-top:12px">
       <button class="btn-ghost" id="btnIssueClose">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 知识笔记面板 -->
+<div class="overlay" id="notesPanel">
+  <div class="panel">
+    <h2>📚 知识笔记</h2>
+    <p style="font-size:12px;color:var(--muted);margin:0 0 8px">按分类沉淀可复用的知识：规约要点、参数、流程、代码经验。跟助手聊天时它会自动分类保存，也可以在这里手动添加、搜索和一键引用到对话。</p>
+    <div class="issue-search">
+      <input id="noteQuery" placeholder="搜标题、内容、标签，如：104 总召唤 PCS 参数">
+      <select id="noteCategory" style="width:auto;max-width:150px"><option value="">全部分类</option></select>
+      <button class="btn-primary" id="btnNoteSearch" style="width:auto;padding:8px 14px">搜索</button>
+      <button class="btn-ghost" id="btnNoteNew" style="width:auto;padding:8px 14px">＋ 新增</button>
+    </div>
+    <div class="issue-form" id="noteForm">
+      <div style="font-size:11px;color:var(--accent);margin-bottom:6px">保存时自动按内容判断分类，不用手动选</div>
+      <input id="nfTitle" placeholder="标题：简明概括，如 104规约总召唤报文格式">
+      <textarea id="nfContent" placeholder="笔记正文：参数、规约要点、操作步骤、代码片段…" style="min-height:110px"></textarea>
+      <input id="nfTags" placeholder="标签：逗号分隔，如 104,总召唤,COT=6">
+      <div class="row">
+        <button class="btn-primary" id="btnNoteSave" style="width:auto;padding:8px 14px">保存</button>
+        <button class="btn-ghost" id="btnNoteCancel" style="width:auto;padding:8px 14px">取消</button>
+      </div>
+    </div>
+    <div class="issue-list" id="noteList"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn-ghost" id="btnNoteClose">关闭</button>
     </div>
   </div>
 </div>

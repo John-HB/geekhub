@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const { scanTools, getToolsDir } = require('./scanner');
 const { createGame, defaultState: defaultGameState } = require('./game');
 const { createAssistant } = require('./ai-assistant');
+const { createStore: createNoteStore } = require('./knowledge-notes');
 const { execFileSync } = require('child_process');
 
 // Electron 40 已知无害噪音：窗口 destroy() 进行中往 webContents 发送时，内部会打印
@@ -76,6 +77,8 @@ let aiSessionsSaved = null; // 会话列表 { sessions:[{id,name,history,ts}], a
 let aiMemory = {};                  // AI 助手长期记忆 { key: value }
 // 故障速查本：现场问题记录（现象/原因/解法/触发词），独立文件存储
 const ISSUES_FILE = path.join(app.getPath('userData'), 'issues.json');
+const KNOWLEDGE_FILE = path.join(app.getPath('userData'), 'knowledge-notes.json');
+const noteStore = createNoteStore(KNOWLEDGE_FILE);
 let issues = [];                    // [{ id, title, symptom, cause, fix, tags:[], hits, createdAt, updatedAt }]
 let todos = [];                     // 助手待办事项 [{id,text,done,priority,createdAt,doneAt}]
 let gameState = defaultGameState(); // 助手小游戏状态（钓鱼/闯关）
@@ -4583,6 +4586,9 @@ function aiExecTool(action, arg) {
     if (action === 'issuerecord') return aiRecordIssue(arg, arguments[2], arguments[3], arguments[4], arguments[5], arguments[6]);
     if (action === 'issuesearch') return aiSearchIssues(arg, arguments[2]);
     if (action === 'issuelist') return aiListIssues();
+    if (action === 'notesave') return noteStore.add({ title: arg, content: arguments[2], tags: arguments[3], category: arguments[4], source: 'AI助手' });
+    if (action === 'notesearch') return noteStore.search(arg, arguments[2]);
+    if (action === 'notelist') return noteStore.categories();
     if (action === 'issuecategories') return issueCategories();
     if (action === 'issueadd') return issueAdd(arg);
     if (action === 'issueupdate') return issueUpdate(arg, arguments[2]);
@@ -4614,6 +4620,12 @@ ipcMain.handle('issue-categories', () => issueCategories());
 ipcMain.handle('issue-add', (e, data) => issueAdd(data));
 ipcMain.handle('issue-update', (e, id, patch) => issueUpdate(id, patch));
 ipcMain.handle('issue-delete', (e, id) => issueDelete(id));
+// ===== AI 知识笔记 IPC（自动分类保存 + 全文检索）=====
+ipcMain.handle('note-search', (e, q, cat) => noteStore.search(q, cat));
+ipcMain.handle('note-add', (e, data) => noteStore.add(data));
+ipcMain.handle('note-update', (e, id, patch) => noteStore.update(id, patch));
+ipcMain.handle('note-delete', (e, id) => noteStore.remove(id));
+ipcMain.handle('note-categories', () => noteStore.categories());
 // 流式聊天：通过事件推送增量内容到渲染层
 ipcMain.handle('ai-chat-stream', (e, text) => {
   return new Promise((resolve) => {
