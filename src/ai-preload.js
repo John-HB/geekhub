@@ -51,11 +51,5 @@ contextBridge.exposeInMainWorld('api', {
   noteAdd: (data) => ipcRenderer.invoke('note-add', data),
   noteUpdate: (id, patch) => ipcRenderer.invoke('note-update', id, patch),
   noteDelete: (id) => ipcRenderer.invoke('note-delete', id),
-  noteCategories: () => ipcRenderer.invoke('note-categories'),
-  planToggleWindow: () => ipcRenderer.invoke('plan-toggle-window'),
-  planGet: () => ipcRenderer.invoke('plan-get'),
-  planAdd: (text) => ipcRenderer.invoke('plan-add', text),
-  planToggle: (id) => ipcRenderer.invoke('plan-toggle', id),
-  planClearDone: () => ipcRenderer.invoke('plan-clear-done'),
-  onPlanChanged: (cb) => ipcRenderer.on('plan-changed', () => cb())
+  noteCategories: () => ipcRenderer.invoke('note-categories')
 });

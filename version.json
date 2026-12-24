@@ -1,6 +1,6 @@
 {
-  "version": "1.2.25",
+  "version": "1.2.26",
   "name": "GeekHub",
-  "notes": "悬浮清单内嵌AI助手并美化样式",
+  "notes": "悬浮清单移到助手右键菜单+本地历史归档",
   "commit": ""
 }

@@ -2413,6 +2413,7 @@ function buildTrayMenu() {
     { label: '⬆️ 一键更新（检查·下载·重启）', click: () => oneClickUpdate() },
     { label: '🤖 跟助手说句话…', click: () => openAiWindow() },
     { label: '📋 待办事项', click: () => openTodoWindow() },
+    { label: '📌 悬浮清单', click: () => openFloatPlanWindow() },
     { type: 'separator' },
     { label: '🗂 显示/隐藏桌面抽屉', click: () => showDrawer() },
     { label: '✏️ 屏幕标注（Alt+Z）', click: () => { try { toggleAnnotate(); } catch (e) {} } },
@@ -2638,6 +2639,7 @@ ipcMain.on('ball-menu', () => {
     { label: '⬆️ 一键更新', click: () => oneClickUpdate() },
     { label: '🤖 跟助手说句话…', click: () => openAiWindow() },
     { label: '📋 待办事项', click: () => openTodoWindow() },
+    { label: '📌 悬浮清单', click: () => openFloatPlanWindow() },
     { label: '打开 GeekHub', click: showMainWindow },
     { type: 'separator' },
     { label: '🗂 显示/隐藏桌面抽屉', click: () => showDrawer() },
@@ -3841,6 +3843,8 @@ ipcMain.handle('plan-set-lock', (e, locked) => {
 });
 ipcMain.handle('plan-hide', () => { if (floatPlanWindow && !floatPlanWindow.isDestroyed()) floatPlanWindow.hide(); return { ok: true }; });
 ipcMain.handle('plan-close', () => { if (floatPlanWindow && !floatPlanWindow.isDestroyed()) floatPlanWindow.close(); return { ok: true }; });
+ipcMain.handle('plan-history', () => planStore.getHistory());
+ipcMain.handle('plan-restore', (e, index) => { const r = planStore.restore(index); notifyPlanChanged(); return r; });
 
 let todoWindow = null;
 function openTodoWindow() {
@@ -4666,9 +4670,6 @@ function aiExecTool(action, arg) {
     if (action === 'notesave') return noteStore.add({ title: arg, content: arguments[2], tags: arguments[3], category: arguments[4], source: 'AI助手' });
     if (action === 'notesearch') return noteStore.search(arg, arguments[2]);
     if (action === 'notelist') return noteStore.categories();
-    if (action === 'planadd') return planStore.add(arg);
-    if (action === 'planget') return planStore.get();
-    if (action === 'planclear') return planStore.clearDone();
     if (action === 'issuecategories') return issueCategories();
     if (action === 'issueadd') return issueAdd(arg);
     if (action === 'issueupdate') return issueUpdate(arg, arguments[2]);

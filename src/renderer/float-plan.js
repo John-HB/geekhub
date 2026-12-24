@@ -92,6 +92,39 @@
     $('editmask').classList.remove('show');
   };
 
+  // 历史记录面板
+  async function showHistory() {
+    const h = await api.history();
+    const box = $('histlist');
+    const list = h.history || [];
+    if (!list.length) {
+      box.innerHTML = '<div class="hist-empty">还没有历史归档<br>清理已完成条目或跨天后会自动存到这里</div>';
+    } else {
+      box.innerHTML = '';
+      list.forEach((rec, idx) => {
+        const card = document.createElement('div'); card.className = 'hcard';
+        const head = document.createElement('div'); head.className = 'ht';
+        head.innerHTML = '<span class="hdate">' + (rec.date || '') + '</span><span class="hcnt">' + (rec.items || []).length + ' 条</span>';
+        card.appendChild(head);
+        (rec.items || []).forEach(it => {
+          const d = document.createElement('div');
+          d.className = 'hitem' + (it.done ? ' done' : '');
+          d.textContent = it.text;
+          card.appendChild(d);
+        });
+        const btnBox = document.createElement('div'); btnBox.className = 'hbtn';
+        const btn = document.createElement('button'); btn.textContent = '恢复到当前清单';
+        btn.onclick = () => { api.restore(idx).then(() => { $('histmask').classList.remove('show'); refresh(); }); };
+        btnBox.appendChild(btn); card.appendChild(btnBox);
+        box.appendChild(card);
+      });
+    }
+    $('histmask').classList.add('show');
+  }
+  $('btnHistory').onclick = showHistory;
+  $('histClose').onclick = () => $('histmask').classList.remove('show');
+  $('histmask').onclick = e => { if (e.target === $('histmask')) $('histmask').classList.remove('show'); };
+
   // 主进程数据变化时同步
   if (api && api.onChanged) api.onChanged(() => refresh());
   refresh();

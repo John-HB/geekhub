@@ -10,5 +10,7 @@ contextBridge.exposeInMainWorld('planApi', {
   setLock: (v) => ipcRenderer.invoke('plan-set-lock', v),
   hide: () => ipcRenderer.invoke('plan-hide'),
   close: () => ipcRenderer.invoke('plan-close'),
+  history: () => ipcRenderer.invoke('plan-history'),
+  restore: (index) => ipcRenderer.invoke('plan-restore', index),
   onChanged: (cb) => ipcRenderer.on('plan-changed', () => cb())
 });

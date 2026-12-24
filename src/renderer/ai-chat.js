@@ -409,7 +409,6 @@
       el.appendChild(div);
     });
   }
-  $('#btnPlan').onclick = () => window.api.planToggleWindow();
   $('#btnMemory').onclick = async () => { renderMemory(); $('#memoryPanel').classList.add('show'); };
   $('#btnMemClose').onclick = () => $('#memoryPanel').classList.remove('show');
   $('#btnMemAdd').onclick = async () => {

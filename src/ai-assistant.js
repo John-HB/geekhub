@@ -574,35 +574,6 @@ const TOOLS = [
       description: '列出知识笔记的分类及各分类条数，用于了解笔记库覆盖范围',
       parameters: { type: 'object', properties: {}, required: [] }
     }
-  },
-  // ============ 桌面悬浮计划清单 ============
-  {
-    type: 'function',
-    function: {
-      name: 'add_plan',
-      description: '把一条计划/提示词添加到桌面右侧的悬浮清单。用户说"今天要做…""提醒我列一下计划""加一条计划""把这几条列到悬浮清单"时调用；可一次调用多次添加多条。',
-      parameters: {
-        type: 'object',
-        properties: { text: { type: 'string', description: '一条简短的计划或提示词，如"检查104规约报文"' } },
-        required: ['text']
-      }
-    }
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'get_plan',
-      description: '读取桌面悬浮清单里的所有计划和完成状态。用户问"今天有哪些计划""清单上还有什么没做"时调用。',
-      parameters: { type: 'object', properties: {}, required: [] }
-    }
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'clear_done_plan',
-      description: '清理悬浮清单里已勾选完成的条目。用户说"清掉已完成的"时调用。',
-      parameters: { type: 'object', properties: {}, required: [] }
-    }
   }
 ];
 
@@ -961,10 +932,6 @@ function createAssistant(ctx) {
   * 用户说"记一下/存到笔记/整理成笔记/保存这个知识"时必须调用 save_note，不要说没有权限
   * 用户问"我之前记过什么""XX参数是多少""规约要点怎么写的"时，先用 search_notes 检索再回答；不确定分类就不填
   * 用户问"有哪些笔记/覆盖哪些分类"用 list_notes
-- 【桌面悬浮清单】右侧半透明悬浮条，显示今日计划/提示词：
-  * 用户说"今天要做…""列个计划""加一条到悬浮清单""提醒我办…"时，调用 add_plan 逐条加入（可连续调用多次）
-  * 用户问"今天有什么计划""还有哪些没做完"时，调用 get_plan 读清单再回答
-  * 用户说"清掉已完成的"用 clear_done_plan
 【重要】用户要求打开 GeekHub 的任何功能（包括待办事项、助手系统里的小页面、右键菜单里的功能、设置页等），都要调用 open_tool 尝试，不要回答"我打不开""我没有这个工具""你得手动点"——你确实有 open_tool 能打开这些！即使不确定名字，也要试着调用一次。${memText}
 ${cfg.systemPrompt || ''}`;
   }
@@ -1067,9 +1034,6 @@ ${cfg.systemPrompt || ''}`;
         case 'save_note': result = ctx.execTool('notesave', args.title, args.content, args.tags, args.category); break;
         case 'search_notes': result = ctx.execTool('notesearch', args.query, args.category); break;
         case 'list_notes': result = ctx.execTool('notelist'); break;
-        case 'add_plan': result = ctx.execTool('planadd', args.text); break;
-        case 'get_plan': result = ctx.execTool('planget'); break;
-        case 'clear_done_plan': result = ctx.execTool('planclear'); break;
         case 'issue_categories': result = ctx.execTool('issuecategories'); break;
         default: result = { ok: false, msg: '未知工具：' + name };
       }
