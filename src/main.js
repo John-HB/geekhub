@@ -1310,16 +1310,35 @@ const HUB_OWNER = 'John-HB', HUB_REPO = 'geekhub', HUB_BRANCH = 'master';
 const HUB_COMMIT = 'b990d19';
 // 三通道取文件：raw → jsDelivr CDN → GitHub API blob(按 sha)，任一成功即可
 // （api.github.com 匿名限流 60 次/小时，仅作最后兜底；列表/下载主力走 raw 与 CDN）
+// 判断下载结果是否像"镜像错误页"而不是真实文件内容
+function looksLikeBadResponse(filePath, buf) {
+  if (!buf || !buf.length) return true;
+  const head = buf.slice(0, 300).toString('utf-8').toLowerCase();
+  if (head.includes('fastly error') || head.includes('unknown domain')) return true;
+  // 非 html 文件却返回了 html 页面 → 必是错误页
+  if (!/\.html?$/i.test(filePath)) {
+    const t = head.replace(/^\s+/, '');
+    if (t.startsWith('<!doctype') || t.startsWith('<html')) return true;
+  }
+  return false;
+}
 async function hubFetchBlob(owner, repo, branch, filePath, sha) {
   const enc = encodeURI(filePath);
   const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/` + enc;
   // 国内 raw 镜像优先（raw 无缓存，镜像拿到的永远是最新；jsDelivr @branch 缓存 12h 会锁死旧版）
+  // 注意：代理镜像偶发返回 HTTP 200 + HTML 错误页（如 "Fastly error: unknown domain"），
+  // 直接当文件内容写进去会把代码写坏，这里必须做内容校验
   for (const u of [
-    `https://cdn.gh-proxy.com/` + rawUrl + '?t=' + Date.now(),
     `https://gh-proxy.com/` + rawUrl + '?t=' + Date.now(),
     rawUrl,
+    `https://cdn.gh-proxy.com/` + rawUrl + '?t=' + Date.now(),
     `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${branch}/` + enc + '?t=' + Date.now()
-  ]) { try { const b = await httpsGet(u, 90000); if (b && b.length) return b; } catch (e) {} }
+  ]) {
+    try {
+      const b = await httpsGet(u, 90000);
+      if (b && b.length && !looksLikeBadResponse(filePath, b)) return b;
+    } catch (e) {}
+  }
   if (sha) {
     try {
       const b = JSON.parse((await httpsGet(`https://api.github.com/repos/${owner}/${repo}/git/blobs/` + sha, 180000)).toString('utf-8'));
