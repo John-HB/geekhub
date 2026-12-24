@@ -1,6 +1,6 @@
 {
-  "version": "1.2.27",
+  "version": "1.2.28",
   "name": "GeekHub",
-  "notes": "悬浮清单加深深色边界",
+  "notes": "悬浮清单行文字加深+行边框中等深度",
   "commit": ""
 }

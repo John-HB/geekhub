@@ -41,28 +41,28 @@
   .empty { text-align: center; color: #9aa9bc; font-size: 11px; padding: 26px 8px; line-height: 1.7; }
   .row {
     display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px;
-    border-radius: 10px; background: rgba(255, 255, 255, 0.66);
-    border: 1px solid rgba(96, 132, 176, 0.36);
+    border-radius: 10px; background: rgba(255, 255, 255, 0.82);
+    border: 1px solid rgba(62, 98, 145, 0.50);
     transition: background .15s, border-color .15s, transform .12s;
   }
-  .row:hover { background: rgba(255, 255, 255, 0.90); border-color: rgba(59, 130, 214, 0.55); }
-  .row.done { background: rgba(238, 243, 249, 0.45); border-color: rgba(110, 140, 175, 0.24); }
+  .row:hover { background: rgba(255, 255, 255, 0.96); border-color: rgba(45, 105, 185, 0.68); }
+  .row.done { background: rgba(238, 243, 249, 0.55); border-color: rgba(96, 128, 166, 0.34); }
   /* 圆角勾选框 */
   .chk {
     flex-shrink: 0; width: 17px; height: 17px; margin-top: 1px; border-radius: 6px;
-    border: 1.5px solid #9fb6d2; background: #fff; cursor: pointer;
+    border: 1.5px solid #6d8eb8; background: #fff; cursor: pointer;
     display: flex; align-items: center; justify-content: center; transition: .15s;
   }
   .chk:hover { border-color: #3b82d6; }
   .chk.on { background: linear-gradient(135deg, #3b82d6, #2a6ec0); border-color: #2a6ec0; }
   .chk.on::after { content: "✓"; color: #fff; font-size: 11px; font-weight: 700; line-height: 1; }
   .txt {
-    flex: 1; font-size: 12px; line-height: 1.55; color: #2c3a4f; word-break: break-word;
-    cursor: pointer; user-select: none;
+    flex: 1; font-size: 12.5px; font-weight: 600; line-height: 1.55;
+    color: #0f1e33; word-break: break-word; cursor: pointer; user-select: none;
   }
-  .row.done .txt { color: #a2b0c2; text-decoration: line-through; text-decoration-color: #b8c4d4; }
+  .row.done .txt { color: #7c8da5; font-weight: 500; text-decoration: line-through; text-decoration-color: #a8b7c9; }
   .del {
-    flex-shrink: 0; border: none; background: transparent; cursor: pointer; color: #b4c2d4;
+    flex-shrink: 0; border: none; background: transparent; cursor: pointer; color: #8ea0b8;
     font-size: 12px; width: 18px; height: 18px; border-radius: 6px; opacity: 0; transition: .15s;
   }
   .row:hover .del { opacity: 1; }
@@ -73,7 +73,7 @@
   .foot input {
     width: 100%; border: 1px solid rgba(150, 185, 225, 0.45); border-radius: 9px;
     padding: 7px 10px; font-size: 12px; font-family: inherit; outline: none;
-    background: rgba(255, 255, 255, 0.78); color: #2c3a4f; transition: .15s;
+    background: rgba(255, 255, 255, 0.88); color: #0f1e33; font-weight: 500; transition: .15s;
   }
   .foot input:focus { border-color: #3b82d6; background: #fff; box-shadow: 0 0 0 3px rgba(59, 130, 214, 0.12); }
   .foot input::placeholder { color: #a9b8cb; }
@@ -148,9 +148,9 @@
   .hcard .ht { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
   .hcard .hdate { font-size: 11px; font-weight: 600; color: #3b82d6; }
   .hcard .hcnt { font-size: 10px; color: #9aa9bc; }
-  .hcard .hitem { font-size: 11px; line-height: 1.55; color: #5b7191; padding-left: 10px; position: relative; }
-  .hcard .hitem::before { content: "·"; position: absolute; left: 2px; color: #9fb6d2; }
-  .hcard .hitem.done { color: #a2b0c2; text-decoration: line-through; }
+  .hcard .hitem { font-size: 11px; line-height: 1.55; color: #344966; padding-left: 10px; position: relative; }
+  .hcard .hitem::before { content: "·"; position: absolute; left: 2px; color: #8aa4c4; }
+  .hcard .hitem.done { color: #8496ae; text-decoration: line-through; }
   .hcard .hbtn { margin-top: 6px; text-align: right; }
   .hcard .hbtn button { border: 1px solid rgba(150,185,225,.4); background: #fff; color: #3b82d6;
     border-radius: 7px; padding: 3px 9px; font: 10px "Microsoft YaHei UI"; cursor: pointer; }
