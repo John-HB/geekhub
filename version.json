@@ -1,6 +1,6 @@
 {
-  "version": "1.2.26",
+  "version": "1.2.27",
   "name": "GeekHub",
-  "notes": "悬浮清单移到助手右键菜单+本地历史归档",
+  "notes": "悬浮清单加深深色边界",
   "commit": ""
 }
