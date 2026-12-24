@@ -11,6 +11,7 @@ const { scanTools, getToolsDir } = require('./scanner');
 const { createGame, defaultState: defaultGameState } = require('./game');
 const { createAssistant } = require('./ai-assistant');
 const { createStore: createNoteStore } = require('./knowledge-notes');
+const { createPlanStore } = require('./float-plan');
 const { execFileSync } = require('child_process');
 
 // Electron 40 已知无害噪音：窗口 destroy() 进行中往 webContents 发送时，内部会打印
@@ -70,6 +71,8 @@ let noteWindow = null;              // 便签窗口
 let noteText = '';                  // 便签内容
 let mdWindow = null;                // Markdown 预览窗口
 let aiWindow = null;                // AI 助手聊天窗口
+let floatPlanWindow = null;         // 桌面悬浮计划清单（AI 助手内嵌功能）
+const planStore = createPlanStore(path.join(app.getPath('userData'), 'float-plan.json'));
 let aiConfig = { baseUrl: '', apiKey: '', model: '', systemPrompt: '', contextSize: 8192, historyLimit: 400 }; // AI 助手配置（存 settings.json）
 let aiConfigs = [];  // 历史配置 [{ name, baseUrl, apiKey, model, systemPrompt, contextSize }]
 let aiHistory = [];       // 当前会话对话历史（持久化，重启不丢）
@@ -3765,6 +3768,61 @@ function openAiWindow() {
 }
 function toggleAiWindow() { if (aiWindow && !aiWindow.isDestroyed() && aiWindow.isVisible()) aiWindow.hide(); else openAiWindow(); }
 
+// ===== AI 助手内嵌功能：桌面右侧悬浮计划清单（圆角半透明）=====
+function openFloatPlanWindow() {
+  if (floatPlanWindow && !floatPlanWindow.isDestroyed()) {
+    floatPlanWindow.show(); floatPlanWindow.focus(); return;
+  }
+  const st = planStore.get();
+  const area = screen.getPrimaryDisplay().workArea;
+  const w = 268, h = 520;
+  const x = st.x !== null ? Math.max(0, Math.min(area.width - w, st.x)) : area.x + area.width - w - 14;
+  const y = st.y !== null ? Math.max(0, Math.min(area.height - h, st.y)) : area.y + 76;
+  floatPlanWindow = new BrowserWindow({
+    width: w, height: h, x, y,
+    frame: false, transparent: true, alwaysOnTop: true, resizable: false,
+    skipTaskbar: true, hasShadow: false,
+    opacity: st.opacity || 0.86,
+    webPreferences: { preload: path.join(__dirname, 'float-plan-preload.js'), contextIsolation: true, nodeIntegration: false }
+  });
+  floatPlanWindow.loadFile(path.join(RES, 'float-plan.html'));
+  floatPlanWindow.on('closed', () => { floatPlanWindow = null; });
+  floatPlanWindow.on('moved', () => {
+    if (!floatPlanWindow || floatPlanWindow.isDestroyed()) return;
+    const p = floatPlanWindow.getPosition();
+    planStore.setView({ x: p[0], y: p[1] });
+  });
+}
+function toggleFloatPlanWindow() {
+  if (floatPlanWindow && !floatPlanWindow.isDestroyed() && floatPlanWindow.isVisible()) floatPlanWindow.hide();
+  else openFloatPlanWindow();
+}
+function notifyPlanChanged() {
+  try { if (floatPlanWindow && !floatPlanWindow.isDestroyed()) floatPlanWindow.webContents.send('plan-changed'); } catch (e) {}
+  try { if (aiWindow && !aiWindow.isDestroyed()) aiWindow.webContents.send('plan-changed'); } catch (e) {}
+}
+ipcMain.handle('plan-open', () => { openFloatPlanWindow(); return { ok: true }; });
+ipcMain.handle('plan-toggle-window', () => { toggleFloatPlanWindow(); return { ok: true }; });
+ipcMain.handle('plan-get', () => planStore.get());
+ipcMain.handle('plan-add', (e, text) => { const r = planStore.add(text); notifyPlanChanged(); return r; });
+ipcMain.handle('plan-toggle', (e, id) => { const r = planStore.toggle(id); notifyPlanChanged(); return r; });
+ipcMain.handle('plan-remove', (e, id) => { const r = planStore.remove(id); notifyPlanChanged(); return r; });
+ipcMain.handle('plan-edit', (e, id, text) => { const r = planStore.edit(id, text); notifyPlanChanged(); return r; });
+ipcMain.handle('plan-clear-done', () => { const r = planStore.clearDone(); notifyPlanChanged(); return r; });
+ipcMain.handle('plan-clear-all', () => { const r = planStore.clearAll(); notifyPlanChanged(); return r; });
+ipcMain.handle('plan-set-view', (e, v) => {
+  planStore.setView(v);
+  if (floatPlanWindow && !floatPlanWindow.isDestroyed() && typeof v.opacity === 'number')
+    floatPlanWindow.setOpacity(planStore.get().opacity);
+  return { ok: true };
+});
+ipcMain.handle('plan-set-lock', (e, locked) => {
+  if (floatPlanWindow && !floatPlanWindow.isDestroyed()) floatPlanWindow.setMovable(!locked);
+  return { ok: true };
+});
+ipcMain.handle('plan-hide', () => { if (floatPlanWindow && !floatPlanWindow.isDestroyed()) floatPlanWindow.hide(); return { ok: true }; });
+ipcMain.handle('plan-close', () => { if (floatPlanWindow && !floatPlanWindow.isDestroyed()) floatPlanWindow.close(); return { ok: true }; });
+
 let todoWindow = null;
 function openTodoWindow() {
   if (todoWindow && !todoWindow.isDestroyed()) { todoWindow.show(); todoWindow.focus(); return; }
@@ -4589,6 +4647,9 @@ function aiExecTool(action, arg) {
     if (action === 'notesave') return noteStore.add({ title: arg, content: arguments[2], tags: arguments[3], category: arguments[4], source: 'AI助手' });
     if (action === 'notesearch') return noteStore.search(arg, arguments[2]);
     if (action === 'notelist') return noteStore.categories();
+    if (action === 'planadd') return planStore.add(arg);
+    if (action === 'planget') return planStore.get();
+    if (action === 'planclear') return planStore.clearDone();
     if (action === 'issuecategories') return issueCategories();
     if (action === 'issueadd') return issueAdd(arg);
     if (action === 'issueupdate') return issueUpdate(arg, arguments[2]);
