@@ -9,8 +9,8 @@ function today() {
 }
 
 function createPlanStore(filePath) {
-  // state.items 当前清单；state.history 归档 [{date, items:[{text,done}], savedAt}]
-  let state = { items: [], history: [], opacity: 0.86, x: null, y: null, lastDate: today() };
+  // state.items 当前清单；state.history 归档 [{date, items:[{text,done}], savedAt, reason}]
+  let state = { items: [], history: [], opacity: 0.86, x: null, y: null, lastDate: today(), migrated: false };
   function load() {
     try {
       const d = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
@@ -20,6 +20,7 @@ function createPlanStore(filePath) {
       state.x = typeof d.x === 'number' ? d.x : null;
       state.y = typeof d.y === 'number' ? d.y : null;
       state.lastDate = d.lastDate || today();
+      state.migrated = !!d.migrated;
     } catch (e) {}
   }
   function save() {
@@ -28,22 +29,52 @@ function createPlanStore(filePath) {
   }
   load();
 
-  // 跨天时把上一天的清单快照归档，方便回看
+  function sigOf(list) {
+    return JSON.stringify((list || []).map(it => it.text + (it.done ? '1' : '0')));
+  }
+  function pushArchive(date, list, reason) {
+    if (!list.length) return false;
+    const items = list.map(it => ({ text: it.text, done: !!it.done }));
+    const sig = sigOf(items);
+    // 同一天、同一内容不重复归档
+    if (state.history.length && state.history[0].date === date && sigOf(state.history[0].items) === sig) return false;
+    state.history.unshift({ date, items, reason: reason || '归档', savedAt: new Date().toISOString() });
+    if (state.history.length > 60) state.history.length = 60;
+    return true;
+  }
+  // 一次性修复旧版本「跨天归档未清空当前清单」造成的重复历史：
+  // 同一批内容只保留最早归档的那一条（按 savedAt 判定归属日期）
+  function dedupeHistory() {
+    const seen = new Set();
+    const keep = new Set();
+    state.history.slice()
+      .sort((a, b) => String(a.savedAt || '').localeCompare(String(b.savedAt || '')))
+      .forEach(h => {
+        const sig = sigOf(h.items);
+        if (!sig || sig === '[]' || seen.has(sig)) return;
+        seen.add(sig);
+        keep.add(h);
+      });
+    state.history = state.history.filter(h => keep.has(h));
+  }
+
+  // 跨天时把上一天的清单快照归档，并清空当前清单（新的一天从空清单开始）
   function rollover() {
     const t = today();
     if (state.lastDate === t) return;
     if (state.items.length) {
-      state.history.unshift({
-        date: state.lastDate,
-        items: state.items.map(it => ({ text: it.text, done: !!it.done })),
-        savedAt: new Date().toISOString()
-      });
-      if (state.history.length > 60) state.history.length = 60;
+      pushArchive(state.lastDate, state.items, '跨天归档');
+      state.items = [];
     }
     state.lastDate = t;
     save();
   }
   rollover();
+  if (!state.migrated) {
+    dedupeHistory();
+    state.migrated = true;
+    save();
+  }
 
   function get() { return { items: state.items.slice(), opacity: state.opacity, x: state.x, y: state.y, history: state.history.slice(0, 30) }; }
   function setView(view) {
@@ -53,13 +84,7 @@ function createPlanStore(filePath) {
     save();
   }
   function archive(list) {
-    if (!list.length) return;
-    state.history.unshift({
-      date: today(),
-      items: list.map(it => ({ text: it.text, done: !!it.done })),
-      savedAt: new Date().toISOString()
-    });
-    if (state.history.length > 60) state.history.length = 60;
+    pushArchive(today(), list, '清理归档');
   }
   function add(text) {
     rollover();

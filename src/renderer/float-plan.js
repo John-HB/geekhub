@@ -104,7 +104,8 @@
       list.forEach((rec, idx) => {
         const card = document.createElement('div'); card.className = 'hcard';
         const head = document.createElement('div'); head.className = 'ht';
-        head.innerHTML = '<span class="hdate">' + (rec.date || '') + '</span><span class="hcnt">' + (rec.items || []).length + ' 条</span>';
+        const tag = rec.reason ? '<span class="htag">' + rec.reason + '</span>' : '';
+        head.innerHTML = '<span class="hdate">' + (rec.date || '') + tag + '</span><span class="hcnt">' + (rec.items || []).length + ' 条</span>';
         card.appendChild(head);
         (rec.items || []).forEach(it => {
           const d = document.createElement('div');
