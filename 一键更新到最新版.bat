@@ -8,7 +8,7 @@ echo   不会删除你的设置、模型和数据
 echo ============================================
 echo.
 
-set "ZIPURL=https://github.com/John-HB/geekhub/releases/download/v1.0.0/GeekHub-Windows-x64.zip"
+set "ZIPURL=https://github.com/John-HB/geekhub/releases/latest/download/GeekHub-Windows-x64.zip"
 set "TMP=%TEMP%\geekhub_update.zip"
 set "EXTRACT=%TEMP%\geekhub_extract"
 
